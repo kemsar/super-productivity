@@ -19,6 +19,7 @@ import { MarkdownModule } from 'ngx-markdown';
 import { DEFAULT_TASK, TaskDetailTargetPanel, TaskWithSubTasks } from '../task.model';
 import { TaskDetailItemComponent } from './task-additional-info-item/task-detail-item.component';
 import { TaskContextMenuComponent } from '../task-context-menu/task-context-menu.component';
+import { Router } from '@angular/router';
 
 const MOCK_TASK: TaskWithSubTasks = {
   ...(DEFAULT_TASK as TaskWithSubTasks),
@@ -35,6 +36,7 @@ describe('TaskDetailPanelComponent', () => {
   let mockClipboardImageService: jasmine.SpyObj<ClipboardImageService>;
   let mockAttachmentService: jasmine.SpyObj<TaskAttachmentService>;
   let mockTaskService: jasmine.SpyObj<TaskService>;
+  let mockRouter: jasmine.SpyObj<Router>;
   let isXs: WritableSignal<boolean>;
 
   beforeEach(async () => {
@@ -54,6 +56,8 @@ describe('TaskDetailPanelComponent', () => {
         selectedTaskId: jasmine.createSpy().and.returnValue(null),
       },
     );
+    mockRouter = jasmine.createSpyObj('Router', ['navigate']);
+    mockRouter.navigate.and.resolveTo(true);
     const mockLayoutService = jasmine.createSpyObj('LayoutService', [], {
       isShowList: jasmine.createSpy().and.returnValue(true),
       isXs,
@@ -116,6 +120,7 @@ describe('TaskDetailPanelComponent', () => {
         { provide: DateTimeFormatService, useValue: mockDateTimeFormatService },
         { provide: Store, useValue: mockStore },
         { provide: MentionConfigService, useValue: { mentionConfig$: EMPTY } },
+        { provide: Router, useValue: mockRouter },
       ],
     })
       .overrideComponent(TaskContextMenuComponent, {
@@ -128,6 +133,19 @@ describe('TaskDetailPanelComponent', () => {
     component = fixture.componentInstance;
     componentRef.setInput('task', MOCK_TASK);
     fixture.detectChanges();
+  });
+
+  it('opens the full workspace for a GitLab-linked task', () => {
+    componentRef.setInput('task', {
+      ...MOCK_TASK,
+      issueType: 'GITLAB',
+      issueId: 'group/repo#42',
+    });
+    fixture.detectChanges();
+
+    component.openTaskWorkspace();
+
+    expect(mockRouter.navigate).toHaveBeenCalledWith(['/task', MOCK_TASK.id]);
   });
 
   const createPasteEvent = (

@@ -41,7 +41,8 @@ import { TaskRepeatCfgService } from '../../task-repeat-cfg/task-repeat-cfg.serv
 import { DialogEditTaskAttachmentComponent } from '../task-attachment/dialog-edit-attachment/dialog-edit-task-attachment.component';
 import { TaskDetailItemComponent } from './task-additional-info-item/task-detail-item.component';
 import { IssueData, IssueProviderJira } from '../../issue/issue.model';
-import { ICAL_TYPE, JIRA_TYPE } from '../../issue/issue.const';
+import { GITLAB_TYPE, ICAL_TYPE, JIRA_TYPE } from '../../issue/issue.const';
+import { Router } from '@angular/router';
 import { HISTORY_STATE, IS_ELECTRON } from '../../../app.constants';
 import { LayoutService } from '../../../core-ui/layout/layout.service';
 import { devError } from '../../../util/dev-error';
@@ -147,6 +148,7 @@ export class TaskDetailPanelComponent implements OnInit, AfterViewInit, OnDestro
   private _translateService = inject(TranslateService);
   private _destroyRef = inject(DestroyRef);
   private _dateTimeFormatService = inject(DateTimeFormatService);
+  private _router = inject(Router);
 
   // Exposed so the template can pass the reactive locale to the now-pure
   // `localeDate` pipe, preserving re-render on a locale change.
@@ -178,6 +180,7 @@ export class TaskDetailPanelComponent implements OnInit, AfterViewInit, OnDestro
   ShowSubTasksMode = HideSubTasksMode;
   T = T;
   ICAL_TYPE = ICAL_TYPE;
+  GITLAB_TYPE = GITLAB_TYPE;
   pasteImageHintKey = IS_MAC
     ? T.F.TASK.ADDITIONAL_INFO.PASTE_IMAGE_HINT_MAC
     : T.F.TASK.ADDITIONAL_INFO.PASTE_IMAGE_HINT;
@@ -624,6 +627,13 @@ export class TaskDetailPanelComponent implements OnInit, AfterViewInit, OnDestro
       event.detail === 0,
       trigger instanceof HTMLElement ? trigger : undefined,
     );
+  }
+
+  openTaskWorkspace(): void {
+    const task = this.task();
+    if (task.issueType === GITLAB_TYPE && task.issueId) {
+      void this._router.navigate(['/task', task.id]);
+    }
   }
 
   estimateTime(): void {

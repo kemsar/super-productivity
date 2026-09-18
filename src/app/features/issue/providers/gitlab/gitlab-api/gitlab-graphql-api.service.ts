@@ -15,8 +15,12 @@ import { GitlabCfg } from '../gitlab.model';
 import {
   GitlabGqlIssue,
   GitlabGqlIssueConnection,
+  GitlabGqlChildItemsResponse,
+  GitlabGqlLinkedItemsResponse,
+  GitlabGqlLinkedWorkItem,
   GitlabGqlProjectIssuesResponse,
   GitlabGqlResponse,
+  GitlabGqlWorkItemSummary,
   GitlabGqlWorkItemUpdateInput,
   GitlabGqlWorkItemUpdatePayload,
 } from './gitlab-graphql-responses';
@@ -95,6 +99,65 @@ const WORK_ITEM_UPDATE_MUTATION = `
     workItemUpdate(input: $input) {
       workItem { id }
       errors
+    }
+  }`;
+
+// Kept separate from ISSUE_FIELDS deliberately. Hierarchy is a Work Item
+// widget that older/self-hosted GitLab instances may not expose. An unknown
+// widget must only hide the child-items section, never disable the core issue
+// query (which would also remove status and comment support for the session).
+const CHILD_ITEMS_QUERY = `
+  query SpWorkItemChildren($fullPath: ID!, $iid: String!) {
+    namespace(fullPath: $fullPath) {
+      workItem(iid: $iid) {
+        widgets {
+          __typename
+          ... on WorkItemWidgetHierarchy {
+            children(first: 100) {
+              nodes {
+                id
+                iid
+                title
+                state
+                webUrl
+                reference(full: true)
+                workItemType { id name }
+              }
+            }
+          }
+        }
+      }
+    }
+  }`;
+
+// Linked work items are also optional and version-dependent, so they have a
+// capability query of their own. If it fails, the workspace falls back to the
+// long-standing REST issue-links endpoint without affecting child items.
+const LINKED_ITEMS_QUERY = `
+  query SpWorkItemLinks($fullPath: ID!, $iid: String!) {
+    namespace(fullPath: $fullPath) {
+      workItem(iid: $iid) {
+        widgets {
+          __typename
+          ... on WorkItemWidgetLinkedItems {
+            linkedItems(first: 100) {
+              nodes {
+                linkId
+                linkType
+                workItem {
+                  id
+                  iid
+                  title
+                  state
+                  webUrl
+                  reference(full: true)
+                  workItemType { id name }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }`;
 
@@ -242,6 +305,58 @@ export class GitlabGraphqlApiService {
       ),
       map((nodes) => nodes.map((node) => mapGitlabGqlIssue(node, cfg))),
       take(1),
+    );
+  }
+
+  /**
+   * Reads the hierarchy widget independently from the normal issue query.
+   * Unsupported schemas therefore fail only this optional capability.
+   */
+  getChildItems$(
+    issueId: string,
+    cfg: GitlabCfg,
+  ): Observable<readonly GitlabGqlWorkItemSummary[]> {
+    const { project, projectIssueId } = getPartsFromGitlabIssueId(issueId);
+    return this._post$<GitlabGqlChildItemsResponse>(
+      cfg,
+      CHILD_ITEMS_QUERY,
+      {
+        fullPath: this._resolveFullPath(cfg, project),
+        iid: projectIssueId,
+      },
+      false,
+    ).pipe(
+      map((data) => {
+        const widgets = data.namespace?.workItem?.widgets ?? [];
+        const hierarchy = widgets.find(
+          (widget) => widget.__typename === 'WorkItemWidgetHierarchy',
+        );
+        return hierarchy && 'children' in hierarchy ? hierarchy.children.nodes : [];
+      }),
+    );
+  }
+
+  getLinkedWorkItems$(
+    issueId: string,
+    cfg: GitlabCfg,
+  ): Observable<readonly GitlabGqlLinkedWorkItem[]> {
+    const { project, projectIssueId } = getPartsFromGitlabIssueId(issueId);
+    return this._post$<GitlabGqlLinkedItemsResponse>(
+      cfg,
+      LINKED_ITEMS_QUERY,
+      {
+        fullPath: this._resolveFullPath(cfg, project),
+        iid: projectIssueId,
+      },
+      false,
+    ).pipe(
+      map((data) => {
+        const widgets = data.namespace?.workItem?.widgets ?? [];
+        const linked = widgets.find(
+          (widget) => widget.__typename === 'WorkItemWidgetLinkedItems',
+        );
+        return linked && 'linkedItems' in linked ? linked.linkedItems.nodes : [];
+      }),
     );
   }
 

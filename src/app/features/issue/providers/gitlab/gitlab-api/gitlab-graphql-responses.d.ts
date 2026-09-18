@@ -110,3 +110,51 @@ export interface GitlabGqlWorkItemUpdateInput {
   };
   readonly statusWidget?: { status: string };
 }
+
+export interface GitlabGqlWorkItemSummary {
+  readonly id: string;
+  readonly iid: string;
+  readonly title: string;
+  readonly state: 'OPEN' | 'CLOSED';
+  readonly webUrl: string;
+  readonly reference: string;
+  readonly workItemType: GitlabGqlWorkItemType | null;
+}
+
+export interface GitlabGqlChildItemsResponse {
+  readonly namespace: {
+    readonly workItem: {
+      readonly widgets: ReadonlyArray<
+        | {
+            readonly __typename: 'WorkItemWidgetHierarchy';
+            readonly children: {
+              readonly nodes: readonly GitlabGqlWorkItemSummary[];
+            };
+          }
+        | { readonly __typename: string }
+      >;
+    } | null;
+  } | null;
+}
+
+export interface GitlabGqlLinkedWorkItem {
+  readonly linkId: string;
+  readonly linkType: string;
+  readonly workItem: GitlabGqlWorkItemSummary;
+}
+
+export interface GitlabGqlLinkedItemsResponse {
+  readonly namespace: {
+    readonly workItem: {
+      readonly widgets: ReadonlyArray<
+        | {
+            readonly __typename: 'WorkItemWidgetLinkedItems';
+            readonly linkedItems: {
+              readonly nodes: readonly GitlabGqlLinkedWorkItem[];
+            };
+          }
+        | { readonly __typename: string }
+      >;
+    } | null;
+  } | null;
+}

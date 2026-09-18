@@ -48,7 +48,8 @@ progress-bar {
     color: var(--text-color);
   }
 
-  .task-detail-more-btn {
+  .task-detail-more-btn,
+  .task-workspace-btn {
     flex: 0 0 auto;
     margin-inline-end: var(--s-half);
   }

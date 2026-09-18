@@ -137,4 +137,73 @@ describe('GitlabApiService', () => {
       expect(completed).toBe(true);
     });
   });
+
+  describe('task workspace endpoints', () => {
+    it('loads all discussion pages for an issue', () => {
+      let discussionIds: string[] | undefined;
+      service
+        .getIssueDiscussions$('group/sub/proj#42', cfg)
+        .subscribe((discussions) => (discussionIds = discussions.map(({ id }) => id)));
+
+      const page1 = httpMock.expectOne(
+        (request) =>
+          request.url.includes('/projects/group%2Fsub%2Fproj/issues/42/discussions') &&
+          request.url.includes('page=1'),
+      );
+      page1.flush([{ id: 'discussion-1', individual_note: false, notes: [] }], {
+        // eslint-disable-next-line @typescript-eslint/naming-convention
+        headers: { 'x-next-page': '2' },
+      });
+      const page2 = httpMock.expectOne((request) => request.url.includes('page=2'));
+      page2.flush([{ id: 'discussion-2', individual_note: false, notes: [] }]);
+
+      expect(discussionIds).toEqual(['discussion-1', 'discussion-2']);
+    });
+
+    it('posts replies to the selected discussion', () => {
+      service
+        .replyToIssueDiscussion$('group/sub/proj#42', 'discussion-1', 'Reply', cfg)
+        .subscribe();
+
+      const request = httpMock.expectOne(
+        'https://gitlab.com/api/v4/projects/group%2Fsub%2Fproj/issues/42/discussions/discussion-1/notes',
+      );
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual({ body: 'Reply' });
+      request.flush({});
+    });
+
+    it('uses the notes endpoint for internal notes', () => {
+      service
+        .postIssueNote$('group/sub/proj#42', 'Internal context', cfg, true)
+        .subscribe();
+
+      const request = httpMock.expectOne(
+        'https://gitlab.com/api/v4/projects/group%2Fsub%2Fproj/issues/42/notes',
+      );
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual({
+        body: 'Internal context',
+        internal: true,
+      });
+      request.flush({});
+    });
+
+    it('loads linked issues and adds emoji reactions to notes', () => {
+      service.getIssueLinks$('group/sub/proj#42', cfg).subscribe();
+      const linksRequest = httpMock.expectOne((request) =>
+        request.url.includes('/issues/42/links'),
+      );
+      expect(linksRequest.request.method).toBe('GET');
+      linksRequest.flush([]);
+
+      service.addIssueAwardEmoji$('group/sub/proj#42', 'rocket', cfg, 123).subscribe();
+      const emojiRequest = httpMock.expectOne(
+        'https://gitlab.com/api/v4/projects/group%2Fsub%2Fproj/issues/42/notes/123/award_emoji',
+      );
+      expect(emojiRequest.request.method).toBe('POST');
+      expect(emojiRequest.request.body).toEqual({ name: 'rocket' });
+      emojiRequest.flush({});
+    });
+  });
 });

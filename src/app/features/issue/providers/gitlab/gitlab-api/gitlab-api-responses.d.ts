@@ -96,6 +96,37 @@ export type GitlabOriginalComment = Readonly<{
   confidential?: boolean;
 }>;
 
+export type GitlabDiscussion = Readonly<{
+  id: string;
+  individual_note: boolean;
+  notes: readonly GitlabOriginalComment[];
+}>;
+
+export type GitlabAwardEmoji = Readonly<{
+  id: number;
+  name: string;
+  user: GitlabOriginalUser;
+  created_at: string;
+  updated_at: string;
+  awardable_id: number;
+  awardable_type: 'Issue' | 'Note' | string;
+}>;
+
+export type GitlabIssueLinkType = 'relates_to' | 'blocks' | 'is_blocked_by';
+
+export type GitlabIssueLink = Readonly<{
+  id: number;
+  iid: number;
+  issue_link_id: number;
+  project_id: number;
+  title: string;
+  state: 'opened' | 'closed';
+  web_url: string;
+  link_type: GitlabIssueLinkType;
+  link_created_at: string;
+  link_updated_at: string;
+}>;
+
 // Subset of GET /groups/:id/subgroups response — only the fields the tree
 // importer uses. Full response has ~30 fields; we deliberately narrow to
 // keep the plugin-migration seam small (fewer surface bindings to break).

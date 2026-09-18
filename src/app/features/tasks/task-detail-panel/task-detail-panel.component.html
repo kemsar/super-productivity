@@ -6,6 +6,17 @@
       [value]="task().title || ''"
       class="task-title"
     ></task-title>
+    @if (task().issueType === GITLAB_TYPE && task().issueId) {
+      <button
+        mat-icon-button
+        class="task-workspace-btn"
+        (click)="openTaskWorkspace()"
+        [matTooltip]="T.F.GITLAB.WORKSPACE.OPEN_WORKSPACE | translate"
+        [attr.aria-label]="T.F.GITLAB.WORKSPACE.OPEN_WORKSPACE | translate"
+      >
+        <mat-icon>open_in_full</mat-icon>
+      </button>
+    }
     @if (layoutService.isXs() && !isDialogMode()) {
       <button
         mat-icon-button

@@ -12,10 +12,14 @@ import { SnackService } from 'src/app/core/snack/snack.service';
 
 import { GitlabCfg, GitlabSourceMode } from '../gitlab.model';
 import {
+  GitlabAwardEmoji,
+  GitlabDiscussion,
+  GitlabIssueLink,
   GitlabOriginalComment,
   GitlabOriginalGroupProject,
   GitlabOriginalIssue,
   GitlabOriginalSubgroup,
+  GitlabOriginalUser,
 } from './gitlab-api-responses';
 import { GITLAB_API_BASE_URL } from '../gitlab.const';
 import { T } from 'src/app/t.const';
@@ -228,6 +232,151 @@ export class GitlabApiService {
       },
       cfg,
     );
+  }
+
+  getIssueDiscussions$(issueId: string, cfg: GitlabCfg): Observable<GitlabDiscussion[]> {
+    return this._sendPaginatedRequest$(
+      {
+        url: `${this._issueApiLink(cfg, issueId)}/discussions`,
+      },
+      cfg,
+    ).pipe(map((discussions: GitlabDiscussion[]) => discussions ?? []));
+  }
+
+  startIssueDiscussion$(
+    issueId: string,
+    body: string,
+    cfg: GitlabCfg,
+  ): Observable<unknown> {
+    return this._sendRawRequest$(
+      {
+        url: `${this._issueApiLink(cfg, issueId)}/discussions`,
+        method: 'POST',
+        data: { body },
+      },
+      cfg,
+    );
+  }
+
+  replyToIssueDiscussion$(
+    issueId: string,
+    discussionId: string,
+    body: string,
+    cfg: GitlabCfg,
+  ): Observable<unknown> {
+    return this._sendRawRequest$(
+      {
+        url: `${this._issueApiLink(cfg, issueId)}/discussions/${discussionId}/notes`,
+        method: 'POST',
+        data: { body },
+      },
+      cfg,
+    );
+  }
+
+  updateIssueDiscussionNote$(
+    issueId: string,
+    discussionId: string,
+    noteId: number,
+    body: string,
+    cfg: GitlabCfg,
+  ): Observable<unknown> {
+    return this._sendRawRequest$(
+      {
+        url: `${this._issueApiLink(cfg, issueId)}/discussions/${discussionId}/notes/${noteId}`,
+        method: 'PUT',
+        data: { body },
+      },
+      cfg,
+    );
+  }
+
+  deleteIssueDiscussionNote$(
+    issueId: string,
+    discussionId: string,
+    noteId: number,
+    cfg: GitlabCfg,
+  ): Observable<unknown> {
+    return this._sendRawRequest$(
+      {
+        url: `${this._issueApiLink(cfg, issueId)}/discussions/${discussionId}/notes/${noteId}`,
+        method: 'DELETE',
+      },
+      cfg,
+    );
+  }
+
+  getIssueLinks$(issueId: string, cfg: GitlabCfg): Observable<GitlabIssueLink[]> {
+    return this._sendPaginatedRequest$(
+      {
+        url: `${this._issueApiLink(cfg, issueId)}/links`,
+      },
+      cfg,
+    ).pipe(map((links: GitlabIssueLink[]) => links ?? []));
+  }
+
+  getIssueAwardEmoji$(issueId: string, cfg: GitlabCfg): Observable<GitlabAwardEmoji[]> {
+    return this._sendPaginatedRequest$(
+      {
+        url: `${this._issueApiLink(cfg, issueId)}/award_emoji`,
+      },
+      cfg,
+    ).pipe(map((emoji: GitlabAwardEmoji[]) => emoji ?? []));
+  }
+
+  getIssueNoteAwardEmoji$(
+    issueId: string,
+    noteId: number,
+    cfg: GitlabCfg,
+  ): Observable<GitlabAwardEmoji[]> {
+    return this._sendPaginatedRequest$(
+      {
+        url: `${this._issueApiLink(cfg, issueId)}/notes/${noteId}/award_emoji`,
+      },
+      cfg,
+    ).pipe(map((emoji: GitlabAwardEmoji[]) => emoji ?? []));
+  }
+
+  addIssueAwardEmoji$(
+    issueId: string,
+    name: string,
+    cfg: GitlabCfg,
+    noteId?: number,
+  ): Observable<unknown> {
+    const notePath = noteId == null ? '' : `/notes/${noteId}`;
+    return this._sendRawRequest$(
+      {
+        url: `${this._issueApiLink(cfg, issueId)}${notePath}/award_emoji`,
+        method: 'POST',
+        data: { name },
+      },
+      cfg,
+    );
+  }
+
+  deleteIssueAwardEmoji$(
+    issueId: string,
+    awardId: number,
+    cfg: GitlabCfg,
+    noteId?: number,
+  ): Observable<unknown> {
+    const notePath = noteId == null ? '' : `/notes/${noteId}`;
+    return this._sendRawRequest$(
+      {
+        url: `${this._issueApiLink(cfg, issueId)}${notePath}/award_emoji/${awardId}`,
+        method: 'DELETE',
+      },
+      cfg,
+    );
+  }
+
+  getCurrentUser$(cfg: GitlabCfg): Observable<GitlabOriginalUser> {
+    return this._sendRawRequest$(
+      {
+        url: `${this._baseApiLink(cfg)}/user`,
+      },
+      cfg,
+    ).pipe(map((res) => (res as { body: GitlabOriginalUser }).body));
   }
 
   /**

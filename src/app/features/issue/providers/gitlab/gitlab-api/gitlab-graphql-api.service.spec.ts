@@ -336,4 +336,94 @@ describe('GitlabGraphqlApiService', () => {
       expect(await p).toEqual([]);
     });
   });
+
+  describe('optional work-item relationships', () => {
+    it('loads child items from the hierarchy widget', async () => {
+      const promise = firstValueFrom(service.getChildItems$('group/repo#42', CFG));
+      const request = httpMock.expectOne(GRAPHQL_URL);
+      expect(request.request.body.query).toContain('WorkItemWidgetHierarchy');
+      expect(request.request.body.variables).toEqual({
+        fullPath: 'group/repo',
+        iid: '42',
+      });
+      request.flush({
+        data: {
+          namespace: {
+            workItem: {
+              widgets: [
+                {
+                  __typename: 'WorkItemWidgetHierarchy',
+                  children: {
+                    nodes: [
+                      {
+                        id: 'gid://gitlab/WorkItem/2',
+                        iid: '43',
+                        title: 'Child',
+                        state: 'OPEN',
+                        webUrl: 'https://gitlab.com/group/repo/-/work_items/43',
+                        reference: 'group/repo#43',
+                        workItemType: { id: 'gid://gitlab/Type/1', name: 'Task' },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      expect((await promise).map(({ title }) => title)).toEqual(['Child']);
+    });
+
+    it('loads linked work items without changing core GraphQL availability', async () => {
+      const promise = firstValueFrom(service.getLinkedWorkItems$('group/repo#42', CFG));
+      const request = httpMock.expectOne(GRAPHQL_URL);
+      expect(request.request.body.query).toContain('WorkItemWidgetLinkedItems');
+      request.flush({
+        data: {
+          namespace: {
+            workItem: {
+              widgets: [
+                {
+                  __typename: 'WorkItemWidgetLinkedItems',
+                  linkedItems: {
+                    nodes: [
+                      {
+                        linkId: 'gid://gitlab/WorkItemLink/3',
+                        linkType: 'BLOCKS',
+                        workItem: {
+                          id: 'gid://gitlab/WorkItem/4',
+                          iid: '44',
+                          title: 'Blocked item',
+                          state: 'OPEN',
+                          webUrl: 'https://gitlab.com/group/repo/-/issues/44',
+                          reference: 'group/repo#44',
+                          workItemType: { id: 'gid://gitlab/Type/2', name: 'Issue' },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      expect((await promise)[0].linkType).toBe('BLOCKS');
+      expect(service.isAvailable(CFG)).toBe(true);
+    });
+
+    it('does not disable core GraphQL when an optional widget is unsupported', async () => {
+      const promise = firstValueFrom(service.getChildItems$('group/repo#42', CFG));
+      httpMock.expectOne(GRAPHQL_URL).flush({
+        data: null,
+        errors: [{ message: "Unknown type 'WorkItemWidgetHierarchy'" }],
+      });
+
+      await promise.catch(() => undefined);
+      expect(service.isAvailable(CFG)).toBe(true);
+    });
+  });
 });

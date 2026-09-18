@@ -1,0 +1,747 @@
+<div class="workspace-page">
+  <header class="workspace-toolbar">
+    <button
+      mat-icon-button
+      type="button"
+      (click)="goBack()"
+      [attr.aria-label]="T.F.GITLAB.WORKSPACE.BACK | translate"
+    >
+      <mat-icon>arrow_back</mat-icon>
+    </button>
+    <span class="toolbar-title">GitLab</span>
+    <span class="toolbar-spacer"></span>
+    <button
+      mat-icon-button
+      type="button"
+      (click)="refresh()"
+      [disabled]="isLoading()"
+      [matTooltip]="T.F.GITLAB.WORKSPACE.REFRESH | translate"
+      [attr.aria-label]="T.F.GITLAB.WORKSPACE.REFRESH | translate"
+    >
+      <mat-icon>refresh</mat-icon>
+    </button>
+  </header>
+
+  @if (isLoading()) {
+    <div class="workspace-state">
+      <mat-icon class="state-icon">sync</mat-icon>
+      <p>{{ T.F.GITLAB.WORKSPACE.LOADING | translate }}</p>
+    </div>
+  } @else if (loadError()) {
+    <div class="workspace-state error-state">
+      <mat-icon class="state-icon">error_outline</mat-icon>
+      <p>{{ loadError()! | translate }}</p>
+      <button
+        mat-button
+        type="button"
+        (click)="goBack()"
+      >
+        {{ T.F.GITLAB.WORKSPACE.BACK | translate }}
+      </button>
+    </div>
+  } @else if (issue(); as currentIssue) {
+    <main class="workspace-content">
+      <div class="issue-path">
+        <span>{{ currentIssue.id }}</span>
+        <span aria-hidden="true">·</span>
+        <span>{{ currentIssue.user?.name || currentIssue.user?.username }}</span>
+        <span aria-hidden="true">·</span>
+        <span>{{ currentIssue.updated_at | date: 'medium' }}</span>
+      </div>
+
+      <section class="issue-heading">
+        <div class="heading-main">
+          @if (isEditingTitle()) {
+            <mat-form-field
+              appearance="outline"
+              class="title-field"
+            >
+              <mat-label>{{ T.F.GITLAB.WORKSPACE.EDIT_TITLE | translate }}</mat-label>
+              <input
+                matInput
+                [ngModel]="titleDraft()"
+                (ngModelChange)="titleDraft.set($event)"
+                [disabled]="isSaving()"
+              />
+            </mat-form-field>
+            <div class="inline-actions">
+              <button
+                mat-button
+                type="button"
+                (click)="cancelTitleEdit()"
+              >
+                {{ T.G.CANCEL | translate }}
+              </button>
+              <button
+                mat-button
+                color="primary"
+                type="button"
+                (click)="saveTitle()"
+                [disabled]="!titleDraft().trim() || isSaving()"
+              >
+                {{ T.G.SAVE | translate }}
+              </button>
+            </div>
+          } @else {
+            <div class="title-line">
+              <h1>{{ currentIssue.title }}</h1>
+              <button
+                mat-icon-button
+                type="button"
+                (click)="startTitleEdit()"
+                [attr.aria-label]="T.F.GITLAB.WORKSPACE.EDIT_TITLE | translate"
+              >
+                <mat-icon>edit</mat-icon>
+              </button>
+            </div>
+          }
+        </div>
+        <div class="heading-actions">
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="toggleTaskTimer()"
+          >
+            <mat-icon>{{ isTaskRunning() ? 'pause' : 'play_arrow' }}</mat-icon>
+            {{
+              (isTaskRunning()
+                ? T.F.GITLAB.WORKSPACE.PAUSE_TASK
+                : T.F.GITLAB.WORKSPACE.START_TASK
+              ) | translate
+            }}
+          </button>
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="openInGitlab()"
+          >
+            <mat-icon>open_in_new</mat-icon>
+            {{ T.F.GITLAB.WORKSPACE.OPEN_IN_GITLAB | translate }}
+          </button>
+        </div>
+      </section>
+
+      <div class="workspace-grid">
+        <div class="workspace-main">
+          <section class="workspace-section">
+            <header class="section-header">
+              <mat-icon>description</mat-icon>
+              <h2>{{ T.F.GITLAB.ISSUE_CONTENT.DESCRIPTION | translate }}</h2>
+              @if (!isEditingDescription()) {
+                <button
+                  mat-button
+                  type="button"
+                  (click)="startDescriptionEdit()"
+                >
+                  {{ T.G.EDIT | translate }}
+                </button>
+              }
+            </header>
+            <div class="section-content description-content">
+              @if (isEditingDescription()) {
+                <mat-form-field
+                  appearance="outline"
+                  class="description-field"
+                >
+                  <mat-label>{{
+                    T.F.GITLAB.WORKSPACE.EDIT_DESCRIPTION | translate
+                  }}</mat-label>
+                  <textarea
+                    matInput
+                    rows="10"
+                    [ngModel]="descriptionDraft()"
+                    (ngModelChange)="descriptionDraft.set($event)"
+                    [disabled]="isSaving()"
+                  ></textarea>
+                </mat-form-field>
+                <div class="inline-actions">
+                  <button
+                    mat-button
+                    type="button"
+                    (click)="cancelDescriptionEdit()"
+                  >
+                    {{ T.G.CANCEL | translate }}
+                  </button>
+                  <button
+                    mat-button
+                    color="primary"
+                    type="button"
+                    (click)="saveDescription()"
+                    [disabled]="isSaving()"
+                  >
+                    {{ T.G.SAVE | translate }}
+                  </button>
+                </div>
+              } @else if (currentIssue.body) {
+                <div
+                  class="description-preview"
+                  [class.is-collapsed]="
+                    isDescriptionCollapsible() && !isDescriptionExpanded()
+                  "
+                >
+                  <markdown [data]="currentIssue.body"></markdown>
+                </div>
+                @if (isDescriptionCollapsible()) {
+                  <button
+                    mat-button
+                    type="button"
+                    class="description-toggle"
+                    [attr.aria-expanded]="isDescriptionExpanded()"
+                    (click)="toggleDescriptionExpanded()"
+                  >
+                    {{
+                      (isDescriptionExpanded()
+                        ? T.F.GITLAB.WORKSPACE.SHOW_LESS
+                        : T.F.GITLAB.WORKSPACE.SHOW_MORE
+                      ) | translate
+                    }}
+                  </button>
+                }
+              } @else {
+                <p class="empty-copy">—</p>
+              }
+              <div class="reaction-row">
+                @for (reaction of reactionGroups(); track reaction.name) {
+                  <button
+                    type="button"
+                    class="reaction-button"
+                    [class.is-mine]="reaction.currentUserAwardId !== null"
+                    (click)="toggleReaction(reaction.name)"
+                    [disabled]="reactionInFlight() !== null"
+                  >
+                    <span class="emoji-glyph">{{ reaction.glyph }}</span>
+                    <span>{{ reaction.count }}</span>
+                  </button>
+                }
+                <button
+                  mat-icon-button
+                  type="button"
+                  [matMenuTriggerFor]="issueEmojiMenu"
+                  [attr.aria-label]="T.F.GITLAB.WORKSPACE.ADD_REACTION | translate"
+                >
+                  <mat-icon>add_reaction</mat-icon>
+                </button>
+                <mat-menu #issueEmojiMenu="matMenu">
+                  @for (emoji of emojiOptions; track emoji.name) {
+                    <button
+                      mat-menu-item
+                      type="button"
+                      (click)="toggleReaction(emoji.name)"
+                    >
+                      <span class="emoji-menu-item"
+                        >{{ emoji.glyph }} :{{ emoji.name }}:</span
+                      >
+                    </button>
+                  }
+                </mat-menu>
+              </div>
+            </div>
+          </section>
+
+          <details class="workspace-section collapsible-section">
+            <summary class="section-summary">
+              <mat-icon>account_tree</mat-icon>
+              <span class="summary-title">{{
+                T.F.GITLAB.WORKSPACE.CHILD_ITEMS | translate
+              }}</span>
+              <span class="summary-count">{{ childItems().length }}</span>
+              @if (childItems().length) {
+                <span class="summary-progress-text">
+                  {{
+                    T.F.GITLAB.WORKSPACE.CHILD_PROGRESS
+                      | translate
+                        : {
+                            complete: completedChildItemCount(),
+                            total: childItems().length,
+                          }
+                  }}
+                </span>
+              }
+              <mat-icon class="summary-chevron">expand_more</mat-icon>
+            </summary>
+            <div class="section-content">
+              @if (areChildItemsUnavailable()) {
+                <p class="empty-copy">
+                  {{ T.F.GITLAB.WORKSPACE.UNAVAILABLE | translate }}
+                </p>
+              } @else {
+                @if (childItems().length) {
+                  <div
+                    class="progress-track"
+                    role="progressbar"
+                    [attr.aria-valuenow]="childProgressPercent()"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                  >
+                    <span [style.width.%]="childProgressPercent()"></span>
+                  </div>
+                  <div class="related-list">
+                    @for (child of childItems(); track child.id) {
+                      <div
+                        class="related-row"
+                        [class.is-closed]="child.state === 'CLOSED'"
+                      >
+                        <mat-icon>{{
+                          child.state === 'CLOSED'
+                            ? 'check_circle'
+                            : 'radio_button_unchecked'
+                        }}</mat-icon>
+                        <button
+                          type="button"
+                          class="related-link"
+                          (click)="openInGitlab(child.webUrl)"
+                        >
+                          <span>{{ child.title }}</span>
+                          <small
+                            >{{ child.workItemType?.name || 'Work item' }} ·
+                            {{ child.reference }}</small
+                          >
+                        </button>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          (click)="removeChildItem(child)"
+                          [disabled]="isSaving()"
+                          [attr.aria-label]="T.G.REMOVE | translate"
+                        >
+                          <mat-icon>link_off</mat-icon>
+                        </button>
+                      </div>
+                    }
+                  </div>
+                } @else {
+                  <p class="empty-copy">
+                    {{ T.F.GITLAB.WORKSPACE.EMPTY_CHILD_ITEMS | translate }}
+                  </p>
+                }
+                <div class="add-related-form">
+                  <mat-form-field appearance="outline">
+                    <mat-label>{{
+                      T.F.GITLAB.WORKSPACE.CHILD_REFERENCE | translate
+                    }}</mat-label>
+                    <input
+                      matInput
+                      [ngModel]="childReferenceDraft()"
+                      (ngModelChange)="childReferenceDraft.set($event)"
+                      [disabled]="isSaving()"
+                    />
+                  </mat-form-field>
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="addChildItem()"
+                    [disabled]="!childReferenceDraft().trim() || isSaving()"
+                  >
+                    {{ T.F.GITLAB.WORKSPACE.ADD_CHILD | translate }}
+                  </button>
+                </div>
+              }
+            </div>
+          </details>
+
+          <details class="workspace-section collapsible-section">
+            <summary class="section-summary">
+              <mat-icon>link</mat-icon>
+              <span class="summary-title">{{
+                T.F.GITLAB.WORKSPACE.LINKED_ITEMS | translate
+              }}</span>
+              <span class="summary-count">{{ linkedItems().length }}</span>
+              <mat-icon class="summary-chevron">expand_more</mat-icon>
+            </summary>
+            <div class="section-content">
+              @if (areLinkedItemsUnavailable()) {
+                <p class="empty-copy">
+                  {{ T.F.GITLAB.WORKSPACE.UNAVAILABLE | translate }}
+                </p>
+              } @else {
+                @if (linkedItems().length) {
+                  <div class="related-list">
+                    @for (item of linkedItems(); track item.key) {
+                      <div
+                        class="related-row"
+                        [class.is-closed]="item.state.toLowerCase() === 'closed'"
+                      >
+                        <mat-icon>{{
+                          item.state.toLowerCase() === 'closed' ? 'check_circle' : 'link'
+                        }}</mat-icon>
+                        <button
+                          type="button"
+                          class="related-link"
+                          (click)="openInGitlab(item.url)"
+                        >
+                          <span>{{ item.title }}</span>
+                          <small>{{ item.typeName }} · {{ item.reference }}</small>
+                        </button>
+                        <span class="relationship-label">{{
+                          relationLabel(item.linkType) | translate
+                        }}</span>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          (click)="removeLinkedItem(item)"
+                          [disabled]="isSaving()"
+                          [attr.aria-label]="T.G.REMOVE | translate"
+                        >
+                          <mat-icon>link_off</mat-icon>
+                        </button>
+                      </div>
+                    }
+                  </div>
+                } @else {
+                  <p class="empty-copy">
+                    {{ T.F.GITLAB.WORKSPACE.EMPTY_LINKED_ITEMS | translate }}
+                  </p>
+                }
+                <div class="add-related-form link-form">
+                  <mat-form-field
+                    appearance="outline"
+                    class="relationship-select"
+                  >
+                    <mat-select
+                      [ngModel]="linkedItemType()"
+                      (ngModelChange)="linkedItemType.set($event)"
+                      [attr.aria-label]="T.F.GITLAB.WORKSPACE.LINKED_ITEMS | translate"
+                    >
+                      <mat-option value="relates_to">{{
+                        T.F.GITLAB.WORKSPACE.RELATES_TO | translate
+                      }}</mat-option>
+                      <mat-option value="blocks">{{
+                        T.F.GITLAB.WORKSPACE.BLOCKS | translate
+                      }}</mat-option>
+                      <mat-option value="is_blocked_by">{{
+                        T.F.GITLAB.WORKSPACE.BLOCKED_BY | translate
+                      }}</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>{{
+                      T.F.GITLAB.WORKSPACE.LINK_REFERENCE | translate
+                    }}</mat-label>
+                    <input
+                      matInput
+                      [ngModel]="linkedReferenceDraft()"
+                      (ngModelChange)="linkedReferenceDraft.set($event)"
+                      [disabled]="isSaving()"
+                    />
+                  </mat-form-field>
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="addLinkedItem()"
+                    [disabled]="!linkedReferenceDraft().trim() || isSaving()"
+                  >
+                    {{ T.F.GITLAB.WORKSPACE.ADD_LINKED_ITEM | translate }}
+                  </button>
+                </div>
+              }
+            </div>
+          </details>
+
+          <section class="workspace-section">
+            <header class="section-header">
+              <mat-icon>forum</mat-icon>
+              <h2>{{ T.F.GITLAB.WORKSPACE.DISCUSSIONS | translate }}</h2>
+            </header>
+            <div class="section-content discussion-list">
+              @for (discussion of visibleDiscussions(); track discussion.id) {
+                <article class="discussion-thread">
+                  @for (note of discussion.notes; track note.id; let isFirst = $first) {
+                    <div
+                      class="discussion-note"
+                      [class.is-reply]="!isFirst"
+                      [class.is-internal]="isNoteInternal(note)"
+                    >
+                      <div
+                        class="avatar"
+                        aria-hidden="true"
+                      >
+                        {{
+                          (note.author?.name || note.author?.username || '?')
+                            .slice(0, 2)
+                            .toUpperCase()
+                        }}
+                      </div>
+                      <div class="note-content">
+                        <header class="note-header">
+                          <strong>{{
+                            note.author?.name || note.author?.username
+                          }}</strong>
+                          <span>{{ note.created_at | date: 'medium' }}</span>
+                          @if (isNoteInternal(note)) {
+                            <span class="internal-badge">{{
+                              T.F.GITLAB.WORKSPACE.INTERNAL_NOTE | translate
+                            }}</span>
+                          }
+                          <span class="note-spacer"></span>
+                          @if (editingNoteId() !== note.id) {
+                            <button
+                              mat-icon-button
+                              type="button"
+                              (click)="startNoteEdit(discussion.id, note)"
+                              [disabled]="editingNoteId() !== null"
+                              [attr.aria-label]="T.G.EDIT | translate"
+                            >
+                              <mat-icon>edit</mat-icon>
+                            </button>
+                            <button
+                              mat-icon-button
+                              type="button"
+                              (click)="deleteNote(discussion.id, note)"
+                              [disabled]="editingNoteId() !== null"
+                              [attr.aria-label]="T.G.DELETE | translate"
+                            >
+                              <mat-icon>delete</mat-icon>
+                            </button>
+                          }
+                        </header>
+                        @if (editingNoteId() === note.id) {
+                          <mat-form-field
+                            appearance="outline"
+                            class="note-edit-field"
+                          >
+                            <textarea
+                              matInput
+                              rows="4"
+                              [ngModel]="editNoteDraft()"
+                              (ngModelChange)="editNoteDraft.set($event)"
+                              [disabled]="isSaving()"
+                            ></textarea>
+                          </mat-form-field>
+                          <div class="inline-actions">
+                            <button
+                              mat-button
+                              type="button"
+                              (click)="cancelNoteEdit()"
+                            >
+                              {{ T.G.CANCEL | translate }}
+                            </button>
+                            <button
+                              mat-button
+                              color="primary"
+                              type="button"
+                              (click)="saveNoteEdit()"
+                              [disabled]="!editNoteDraft().trim() || isSaving()"
+                            >
+                              {{ T.G.SAVE | translate }}
+                            </button>
+                          </div>
+                        } @else {
+                          <markdown
+                            class="note-body"
+                            [data]="note.body"
+                          ></markdown>
+                          <div class="note-footer">
+                            <button
+                              mat-button
+                              type="button"
+                              (click)="startReply(discussion.id)"
+                            >
+                              <mat-icon>reply</mat-icon>
+                              {{ T.F.GITLAB.WORKSPACE.REPLY | translate }}
+                            </button>
+                            <div class="reaction-row">
+                              @for (
+                                reaction of reactionGroups(note.id);
+                                track reaction.name
+                              ) {
+                                <button
+                                  type="button"
+                                  class="reaction-button"
+                                  [class.is-mine]="reaction.currentUserAwardId !== null"
+                                  (click)="toggleReaction(reaction.name, note.id)"
+                                  [disabled]="reactionInFlight() !== null"
+                                >
+                                  <span class="emoji-glyph">{{ reaction.glyph }}</span>
+                                  <span>{{ reaction.count }}</span>
+                                </button>
+                              }
+                              <button
+                                mat-icon-button
+                                type="button"
+                                [matMenuTriggerFor]="noteEmojiMenu"
+                                [attr.aria-label]="
+                                  T.F.GITLAB.WORKSPACE.ADD_REACTION | translate
+                                "
+                              >
+                                <mat-icon>add_reaction</mat-icon>
+                              </button>
+                              <mat-menu #noteEmojiMenu="matMenu">
+                                @for (emoji of emojiOptions; track emoji.name) {
+                                  <button
+                                    mat-menu-item
+                                    type="button"
+                                    (click)="toggleReaction(emoji.name, note.id)"
+                                  >
+                                    <span class="emoji-menu-item"
+                                      >{{ emoji.glyph }} :{{ emoji.name }}:</span
+                                    >
+                                  </button>
+                                }
+                              </mat-menu>
+                            </div>
+                          </div>
+                        }
+                      </div>
+                    </div>
+                  }
+                  @if (replyingToDiscussionId() === discussion.id) {
+                    <div class="reply-composer">
+                      <mat-form-field appearance="outline">
+                        <mat-label>{{
+                          T.F.GITLAB.WORKSPACE.REPLY_PLACEHOLDER | translate
+                        }}</mat-label>
+                        <textarea
+                          matInput
+                          rows="3"
+                          [ngModel]="replyDraft()"
+                          (ngModelChange)="replyDraft.set($event)"
+                          [disabled]="isSaving()"
+                        ></textarea>
+                      </mat-form-field>
+                      <div class="inline-actions">
+                        <button
+                          mat-button
+                          type="button"
+                          (click)="cancelReply()"
+                        >
+                          {{ T.G.CANCEL | translate }}
+                        </button>
+                        <button
+                          mat-button
+                          color="primary"
+                          type="button"
+                          (click)="postReply(discussion.id)"
+                          [disabled]="!replyDraft().trim() || isSaving()"
+                        >
+                          {{ T.F.GITLAB.WORKSPACE.REPLY | translate }}
+                        </button>
+                      </div>
+                    </div>
+                  }
+                </article>
+              } @empty {
+                <p class="empty-copy">
+                  {{ T.F.GITLAB.WORKSPACE.EMPTY_DISCUSSIONS | translate }}
+                </p>
+              }
+
+              <div class="new-discussion-composer">
+                <mat-form-field appearance="outline">
+                  <mat-label>{{
+                    T.F.GITLAB.WORKSPACE.START_DISCUSSION_PLACEHOLDER | translate
+                  }}</mat-label>
+                  <textarea
+                    matInput
+                    rows="5"
+                    [ngModel]="newDiscussionDraft()"
+                    (ngModelChange)="newDiscussionDraft.set($event)"
+                    [disabled]="isSaving()"
+                  ></textarea>
+                </mat-form-field>
+                <div class="composer-actions">
+                  <mat-checkbox
+                    [checked]="isInternalDiscussion()"
+                    (change)="isInternalDiscussion.set($event.checked)"
+                    [disabled]="isSaving()"
+                  >
+                    {{ T.F.GITLAB.WORKSPACE.INTERNAL_NOTE | translate }}
+                  </mat-checkbox>
+                  <span></span>
+                  <button
+                    mat-flat-button
+                    color="primary"
+                    type="button"
+                    (click)="postDiscussion()"
+                    [disabled]="!newDiscussionDraft().trim() || isSaving()"
+                  >
+                    {{ T.F.GITLAB.WORKSPACE.POST_DISCUSSION | translate }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <aside class="workspace-sidebar">
+          <section class="workspace-section metadata-section">
+            <header class="section-header">
+              <mat-icon>tune</mat-icon>
+              <h2>GitLab</h2>
+            </header>
+            <dl class="metadata-list">
+              <div>
+                <dt>{{ T.F.GITLAB.ISSUE_CONTENT.STATE | translate }}</dt>
+                <dd>
+                  <button
+                    type="button"
+                    class="state-button"
+                    (click)="toggleIssueState()"
+                  >
+                    <span
+                      class="state-dot"
+                      [class.is-closed]="currentIssue.state === 'closed'"
+                    ></span>
+                    {{ currentIssue.state }}
+                  </button>
+                </dd>
+              </div>
+              <div>
+                <dt>{{ T.F.GITLAB.ISSUE_CONTENT.STATUS | translate }}</dt>
+                <dd>{{ currentIssue.status?.name || '—' }}</dd>
+              </div>
+              <div>
+                <dt>{{ T.F.GITLAB.ISSUE_CONTENT.ASSIGNEE | translate }}</dt>
+                <dd>
+                  {{
+                    currentIssue.assignee?.name || currentIssue.assignee?.username || '—'
+                  }}
+                </dd>
+              </div>
+              <div>
+                <dt>{{ T.F.GITLAB.ISSUE_CONTENT.LABELS | translate }}</dt>
+                <dd class="labels">
+                  @for (label of currentIssue.labels; track label) {
+                    <span>{{ label }}</span>
+                  } @empty {
+                    —
+                  }
+                </dd>
+              </div>
+              <div>
+                <dt>{{ T.F.GITLAB.WORKSPACE.MILESTONE | translate }}</dt>
+                <dd>{{ currentIssue.milestone?.title || '—' }}</dd>
+              </div>
+              <div>
+                <dt>{{ T.F.GITLAB.WORKSPACE.DUE_DATE | translate }}</dt>
+                <dd>{{ currentIssue.due_date || '—' }}</dd>
+              </div>
+            </dl>
+          </section>
+
+          @if (task(); as currentTask) {
+            <section class="workspace-section metadata-section">
+              <header class="section-header">
+                <mat-icon>check_box</mat-icon>
+                <h2>Super Productivity</h2>
+              </header>
+              <dl class="metadata-list">
+                <div>
+                  <dt>{{ T.F.GITLAB.WORKSPACE.TIME_SPENT | translate }}</dt>
+                  <dd>{{ currentTask.timeSpent | msToString }}</dd>
+                </div>
+                <div>
+                  <dt>{{ T.F.GITLAB.WORKSPACE.TIME_ESTIMATE | translate }}</dt>
+                  <dd>{{ currentTask.timeEstimate | msToString }}</dd>
+                </div>
+                <div>
+                  <dt>{{ T.F.GITLAB.WORKSPACE.NOTE | translate }}</dt>
+                  <dd class="task-note">{{ currentTask.notes || '—' }}</dd>
+                </div>
+              </dl>
+            </section>
+          }
+        </aside>
+      </div>
+    </main>
+  }
+</div>

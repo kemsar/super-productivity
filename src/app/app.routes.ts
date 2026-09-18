@@ -125,6 +125,13 @@ export const APP_ROUTES: Routes = [
     canActivate: [FocusOverlayOpenGuard],
   },
   {
+    path: 'task/:id',
+    loadComponent: () =>
+      import('./routes/pages.routes').then((m) => m.TaskWorkspacePageComponent),
+    data: { page: 'task-workspace' },
+    canActivate: [FocusOverlayOpenGuard],
+  },
+  {
     path: 'active/:subPageType',
     canActivate: [ActiveWorkContextGuard, FocusOverlayOpenGuard],
     loadComponent: () =>
