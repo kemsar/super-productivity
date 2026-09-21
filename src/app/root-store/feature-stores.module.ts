@@ -112,6 +112,7 @@ import {
   NOTIFICATION_HISTORY_FEATURE_NAME,
   notificationHistoryReducer,
 } from '../features/notification-history/store/notification-history.reducer';
+import { PluginOAuthLifecycleEffects } from '../plugins/oauth/plugin-oauth-lifecycle.effects';
 @NgModule({
   declarations: [],
   imports: [
@@ -212,7 +213,7 @@ import {
     EffectsModule.forFeature([RedmineEffects]),
     EffectsModule.forFeature([ReminderCountdownEffects]),
     EffectsModule.forFeature([SyncEffects]),
-    EffectsModule.forFeature([PluginHooksEffects]),
+    EffectsModule.forFeature([PluginHooksEffects, PluginOAuthLifecycleEffects]),
   ],
 })
 export class FeatureStoresModule {}
