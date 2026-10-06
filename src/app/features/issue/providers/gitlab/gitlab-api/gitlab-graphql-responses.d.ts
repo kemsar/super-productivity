@@ -158,3 +158,32 @@ export interface GitlabGqlLinkedItemsResponse {
     } | null;
   } | null;
 }
+
+export interface GitlabGqlEpicWorkItem {
+  readonly id: string;
+  readonly iid: string;
+  readonly title: string;
+  readonly description: string | null;
+  readonly state: 'OPEN' | 'CLOSED';
+  readonly webUrl: string;
+  readonly reference: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly labels: { readonly nodes: readonly GitlabGqlLabel[] };
+  readonly widgets: ReadonlyArray<
+    | {
+        readonly __typename: 'WorkItemWidgetStartAndDueDate';
+        readonly startDate: string | null;
+        readonly dueDate: string | null;
+      }
+    | { readonly __typename: string }
+  >;
+}
+
+export interface GitlabGqlGroupEpicsResponse {
+  readonly group: {
+    readonly workItems: {
+      readonly nodes: readonly GitlabGqlEpicWorkItem[];
+    };
+  } | null;
+}

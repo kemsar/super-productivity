@@ -27,10 +27,14 @@ export type GitlabIssue = Readonly<{
   number: number;
   state: GitlabState;
   title: string;
+  workItemType?: string;
+  timeEstimateSeconds?: number;
+  timeSpentSeconds?: number;
   body: string;
   user: GitlabUser;
   labels: string[];
   assignee: GitlabUser;
+  assignees?: readonly GitlabUser[];
   milestone: GitlabOriginalMilestone;
   // locked: boolean;
   // active_lock_reason: string;

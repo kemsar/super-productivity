@@ -113,10 +113,37 @@ describe('GitlabSyncAdapterService', () => {
       );
 
       expect(apiSpy.createIssue$).toHaveBeenCalledWith(
-        'mygroup/pipes',
+        '1',
         { title: 'Wire up' },
         jasmine.any(Object),
       );
+    });
+
+    it('uses the stable project id when a renamed project has stale duplicate paths', async () => {
+      apiSpy.createIssue$.and.returnValue(asIssue$({ iid: 8 }));
+
+      const result = await service.createIssue(
+        'Validate delivery',
+        makeCfg({
+          sourceMode: 'group',
+          group: 'mygroup',
+          treeImportMapping: {
+            // GitLab keeps the old path as a redirect after a rename.
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'mygroup/old-name': { spProjectId: 'sp-1', gitlabProjectId: 55 },
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'mygroup/new-name': { spProjectId: 'sp-1', gitlabProjectId: 55 },
+          },
+        }),
+        { projectId: 'sp-1' },
+      );
+
+      expect(apiSpy.createIssue$).toHaveBeenCalledWith(
+        '55',
+        { title: 'Validate delivery' },
+        jasmine.any(Object),
+      );
+      expect(result.issueId).toBe('mygroup/new-name#8');
     });
 
     it('synthesizes the issueId when the response omits references.full (older GitLab)', async () => {

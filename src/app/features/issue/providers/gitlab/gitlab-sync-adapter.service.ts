@@ -39,6 +39,13 @@ const GITLAB_FIELD_MAPPINGS: FieldMapping[] = [
   },
 ];
 
+interface GitlabCreateTarget {
+  /** Stable REST API reference. Numeric ids survive project renames and moves. */
+  apiRef: string;
+  /** Human-readable path used for SP's canonical `<path>#<iid>` issue id fallback. */
+  canonicalPath: string;
+}
+
 /**
  * Two-way sync adapter for GitLab (issue #26). Handles both
  * auto-creation (`createIssue` on task add in a mapped project) and the
@@ -97,8 +104,8 @@ export class GitlabSyncAdapterService implements IssueSyncAdapter<GitlabCfg> {
     issueNumber?: number;
     issueData: Record<string, unknown>;
   }> {
-    const targetProjectPath = this._resolveTargetProjectPath(cfg, taskContext);
-    if (!targetProjectPath) {
+    const target = this._resolveCreateTarget(cfg, taskContext);
+    if (!target) {
       throw new Error(
         "GitLab createIssue: no target project — set cfg.project or map an entry in treeImportMapping for the task's SP project.",
       );
@@ -113,13 +120,11 @@ export class GitlabSyncAdapterService implements IssueSyncAdapter<GitlabCfg> {
     // the task still lands and the user can fix up on GitLab. See #19.
     const body = await this._buildCreateBody(
       title,
-      targetProjectPath,
+      target.apiRef,
       cfg,
       taskContext?.extras,
     );
-    const issue = await firstValueFrom(
-      this._api.createIssue$(targetProjectPath, body, cfg),
-    );
+    const issue = await firstValueFrom(this._api.createIssue$(target.apiRef, body, cfg));
     // `>status` post-processing — the POST body has no `state`/status
     // field, so status is applied in a follow-up call: a custom work-item
     // Status widget update when the instance supports it, otherwise a
@@ -127,7 +132,7 @@ export class GitlabSyncAdapterService implements IssueSyncAdapter<GitlabCfg> {
     // helper.
     await this._applyStatusIfPossible(
       issue,
-      targetProjectPath,
+      target.canonicalPath,
       taskContext?.extras?.status,
       cfg,
     );
@@ -149,10 +154,10 @@ export class GitlabSyncAdapterService implements IssueSyncAdapter<GitlabCfg> {
     // caller either fixes the response shape or surfaces a real error.
     if (!fullRef && iid === undefined) {
       throw new Error(
-        `GitLab createIssue: response missing both references.full and iid — cannot form a canonical issueId (target=${targetProjectPath}).`,
+        `GitLab createIssue: response missing both references.full and iid — cannot form a canonical issueId (target=${target.canonicalPath}).`,
       );
     }
-    const issueId = fullRef ?? `${targetProjectPath}#${iid}`;
+    const issueId = fullRef ?? `${target.canonicalPath}#${iid}`;
     return {
       issueId,
       issueNumber: iid,
@@ -219,27 +224,38 @@ export class GitlabSyncAdapterService implements IssueSyncAdapter<GitlabCfg> {
   }
 
   /**
-   * Resolves the GitLab project path to POST the new issue into.
+   * Resolves the GitLab project target used to POST the new issue.
    *   - project mode: use `cfg.project` (a namespace path or numeric id).
    *   - group mode with tree-import: reverse-lookup the mapping entry
    *     whose SP-side id matches the task's projectId.
    *   - all-assigned mode: unsupported — there's no meaningful target.
    */
-  private _resolveTargetProjectPath(
+  private _resolveCreateTarget(
     cfg: GitlabCfg,
     taskContext?: { projectId?: string | null },
-  ): string | null {
+  ): GitlabCreateTarget | null {
     const mode = cfg.sourceMode ?? 'project';
     if (mode === 'project' && cfg.project) {
-      return cfg.project;
+      return { apiRef: cfg.project, canonicalPath: cfg.project };
     }
     if (mode === 'group' && cfg.treeImportMapping && taskContext?.projectId) {
       const spProjectId = taskContext.projectId;
-      const entry = Object.entries(cfg.treeImportMapping).find(
+      const matches = Object.entries(cfg.treeImportMapping).filter(
         ([, e]) => e.spProjectId === spProjectId,
       );
-      if (entry) {
-        return entry[0];
+      // A GitLab rename can leave the old path beside a newly-discovered path
+      // for the same SP project. Prefer the most recently inserted mapping and
+      // address the REST API by immutable numeric id so a 301 cannot rewrite or
+      // reject the issue-creation POST.
+      const match = matches.at(-1);
+      if (match) {
+        const [canonicalPath, entry] = match;
+        const hasStableId =
+          Number.isFinite(entry.gitlabProjectId) && entry.gitlabProjectId > 0;
+        return {
+          apiRef: hasStableId ? String(entry.gitlabProjectId) : canonicalPath,
+          canonicalPath,
+        };
       }
     }
     return null;
@@ -256,7 +272,7 @@ export class GitlabSyncAdapterService implements IssueSyncAdapter<GitlabCfg> {
    */
   private async _buildCreateBody(
     title: string,
-    targetProjectPath: string,
+    targetProjectRef: string,
     cfg: GitlabCfg,
     extras: QuickAddExtras | undefined,
   ): Promise<{
@@ -303,7 +319,7 @@ export class GitlabSyncAdapterService implements IssueSyncAdapter<GitlabCfg> {
     // and independent, so no need to serialize.
     const [assigneeIds, milestoneId] = await Promise.all([
       this._resolveAssignees(extras.assignees, cfg),
-      this._resolveMilestone(extras.milestone, targetProjectPath, cfg),
+      this._resolveMilestone(extras.milestone, targetProjectRef, cfg),
     ]);
     if (assigneeIds.length) {
       body.assignee_ids = assigneeIds;

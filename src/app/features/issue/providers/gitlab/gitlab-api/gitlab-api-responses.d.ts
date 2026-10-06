@@ -7,7 +7,7 @@ export type GitlabOriginalMilestone = Readonly<{
   iid: number;
   project_id: number;
   title: string;
-  description: string;
+  description: string | null;
   start_date: string;
   due_date: string;
   state: GitlabOriginalMilestoneState;
@@ -31,6 +31,7 @@ export type GitlabOriginalIssue = Readonly<{
   iid: number;
   project_id: number;
   title: string;
+  issue_type?: string;
   description: string;
   state: GitlabOriginalIssueState;
   weight: number;
@@ -75,6 +76,26 @@ export type GitlabOriginalIssue = Readonly<{
     full: string;
   };
   moved_to_id: number;
+}>;
+
+export type GitlabOriginalEpic = Readonly<{
+  id: number;
+  iid: number;
+  group_id: number;
+  title: string;
+  description: string | null;
+  state: 'opened' | 'closed';
+  labels: string[];
+  start_date: string | null;
+  due_date: string | null;
+  created_at: string;
+  updated_at: string;
+  web_url: string;
+  references: {
+    short: string;
+    relative: string;
+    full: string;
+  };
 }>;
 
 export type GitlabOriginalComment = Readonly<{

@@ -81,6 +81,12 @@ export interface IssueFieldsForTask {
    * Persisted for the same board-filter reason as {@link issueState}.
    */
   issueStatus?: string;
+  /**
+   * GitLab usernames assigned to the linked issue at the last successful
+   * import/poll. An empty array means the issue is explicitly unassigned;
+   * undefined means older or not-yet-refreshed data whose ownership is unknown.
+   */
+  issueAssigneeUsernames?: string[];
   issueLastSyncedValues?: Record<string, unknown>;
   /**
    * Timestamp (ms) of the most recent non-system, non-bot comment on the

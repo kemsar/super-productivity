@@ -23,6 +23,8 @@ import {
   GitlabGqlWorkItemSummary,
   GitlabGqlWorkItemUpdateInput,
   GitlabGqlWorkItemUpdatePayload,
+  GitlabGqlEpicWorkItem,
+  GitlabGqlGroupEpicsResponse,
 } from './gitlab-graphql-responses';
 
 const PAGE_SIZE = 100;
@@ -154,6 +156,33 @@ const LINKED_ITEMS_QUERY = `
                   workItemType { id name }
                 }
               }
+            }
+          }
+        }
+      }
+    }
+  }`;
+
+const GROUP_EPIC_WORK_ITEMS_QUERY = `
+  query SpGroupEpicWorkItems($fullPath: ID!) {
+    group(fullPath: $fullPath) {
+      workItems(types: [EPIC], first: 100) {
+        nodes {
+          id
+          iid
+          title
+          description
+          state
+          webUrl
+          reference(full: true)
+          createdAt
+          updatedAt
+          labels { nodes { id title } }
+          widgets {
+            __typename
+            ... on WorkItemWidgetStartAndDueDate {
+              startDate
+              dueDate
             }
           }
         }
@@ -358,6 +387,22 @@ export class GitlabGraphqlApiService {
         return linked && 'linkedItems' in linked ? linked.linkedItems.nodes : [];
       }),
     );
+  }
+
+  getGroupEpicWorkItems$(
+    groupPath: string,
+    cfg: GitlabCfg,
+  ): Observable<readonly GitlabGqlEpicWorkItem[]> {
+    const fullPath =
+      groupPath.includes('%2F') || groupPath.includes('%2f')
+        ? decodeURIComponent(groupPath)
+        : groupPath;
+    return this._post$<GitlabGqlGroupEpicsResponse>(
+      cfg,
+      GROUP_EPIC_WORK_ITEMS_QUERY,
+      { fullPath },
+      false,
+    ).pipe(map((data) => data.group?.workItems.nodes ?? []));
   }
 
   updateWorkItem$(

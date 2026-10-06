@@ -1,0 +1,64 @@
+<h2 mat-dialog-title>
+  {{
+    T.F.GITLAB.PROJECT_DISCOVERY.TITLE
+      | translate
+        : {
+            group: data.group,
+          }
+  }}
+</h2>
+
+<mat-dialog-content>
+  <p>{{ T.F.GITLAB.PROJECT_DISCOVERY.DESCRIPTION | translate }}</p>
+
+  <div class="project-list">
+    @for (candidate of data.candidates; track candidate.project.id) {
+      <mat-checkbox
+        [checked]="isSelected(candidate.project.fullPath)"
+        (change)="setSelected(candidate.project.fullPath, $event.checked)"
+      >
+        <span class="project-name">{{ candidate.project.name }}</span>
+        <span class="project-path">{{ candidate.project.fullPath }}</span>
+        <span class="project-action">
+          @if (candidate.existingProject; as existingProject) {
+            {{
+              T.F.GITLAB.PROJECT_DISCOVERY.LINK_EXISTING
+                | translate: { title: existingProject.title }
+            }}
+          } @else {
+            {{ T.F.GITLAB.PROJECT_DISCOVERY.CREATE_NEW | translate }}
+          }
+        </span>
+      </mat-checkbox>
+    }
+  </div>
+
+  <p class="hint">{{ T.F.GITLAB.PROJECT_DISCOVERY.HINT | translate }}</p>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button
+    mat-button
+    type="button"
+    (click)="close()"
+  >
+    {{ T.F.GITLAB.PROJECT_DISCOVERY.NOT_NOW | translate }}
+  </button>
+  <button
+    mat-stroked-button
+    type="button"
+    [disabled]="selectedPaths.size === 0"
+    (click)="submit('ignore')"
+  >
+    {{ T.F.GITLAB.PROJECT_DISCOVERY.IGNORE_SELECTED | translate }}
+  </button>
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="selectedPaths.size === 0"
+    (click)="submit('import')"
+  >
+    {{ T.F.GITLAB.PROJECT_DISCOVERY.IMPORT_SELECTED | translate }}
+  </button>
+</mat-dialog-actions>

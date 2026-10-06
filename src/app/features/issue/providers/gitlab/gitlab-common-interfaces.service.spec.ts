@@ -73,6 +73,7 @@ const makeIssue = (
   user: USER,
   labels: [],
   assignee: USER,
+  assignees: [USER],
   milestone: {
     id: 1,
     iid: 1,
@@ -114,6 +115,7 @@ const makeTask = (issueLastUpdated: number): Task =>
     // makeIssue's 'open' state) so neither the board snapshot backfill (#19)
     // nor the state-baseline backfill (#26) fires in the general refresh specs.
     issueState: 'open',
+    issueAssigneeUsernames: ['another-user'],
     issueLastSyncedValues: { state: 'open' },
   });
 
@@ -312,6 +314,24 @@ describe('GitlabCommonInterfacesService', () => {
       expect(out.issueState).toBe('open');
       expect(out.issueStatus).toBeUndefined();
     });
+
+    it('persists all GitLab assignees and distinguishes an unassigned issue', () => {
+      const secondUser = { ...USER, id: 2, username: 'second-user' };
+
+      expect(
+        service.getAddTaskData({
+          ...makeIssue(BASE_UPDATED_AT),
+          assignees: [USER, secondUser],
+        }).issueAssigneeUsernames,
+      ).toEqual(['another-user', 'second-user']);
+      expect(
+        service.getAddTaskData({
+          ...makeIssue(BASE_UPDATED_AT),
+          assignee: null as never,
+          assignees: [],
+        }).issueAssigneeUsernames,
+      ).toEqual([]);
+    });
   });
 
   describe('getFreshDataForIssueTask', () => {
@@ -358,6 +378,20 @@ describe('GitlabCommonInterfacesService', () => {
       expect(result?.taskChanges.issueState).toBe('closed');
       expect(result?.taskChanges.issueStatus).toBe('In progress');
       // A backfill must not masquerade as a remote content update.
+      expect(result?.taskChanges.issueWasUpdated).toBeUndefined();
+    });
+
+    it('backfills assignees for a pre-existing task without flagging an update', async () => {
+      const issueLastUpdated = new Date(BASE_UPDATED_AT).getTime();
+      const task = {
+        ...makeTask(issueLastUpdated),
+        issueAssigneeUsernames: undefined,
+      } as Task;
+      gitlabApiService.getById$.and.returnValue(of(makeIssue(BASE_UPDATED_AT)));
+
+      const result = await service.getFreshDataForIssueTask(task);
+
+      expect(result?.taskChanges.issueAssigneeUsernames).toEqual(['another-user']);
       expect(result?.taskChanges.issueWasUpdated).toBeUndefined();
     });
 

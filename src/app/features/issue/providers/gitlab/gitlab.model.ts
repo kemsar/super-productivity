@@ -43,6 +43,13 @@ export interface GitlabCfg extends BaseIssueProviderCfg {
    */
   treeImportFolderMapping?: Record<string, string>;
   /**
+   * GitLab project paths the user explicitly chose not to import when they
+   * were auto-discovered. Optional for persisted providers created before
+   * project discovery was added. A manual tree import still imports these,
+   * giving users a way to reverse the choice without a migration or reset UI.
+   */
+  treeImportIgnoredProjectPaths?: string[];
+  /**
    * Comma-separated GitLab user IDs to exclude when computing "last human
    * comment" for the aging-issues view (issue #18). Stored as a plain
    * string (e.g. "31559171, 9127544") so the config form can be a

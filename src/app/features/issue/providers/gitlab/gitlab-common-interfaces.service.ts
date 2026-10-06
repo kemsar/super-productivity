@@ -128,7 +128,15 @@ export class GitlabCommonInterfacesService extends BaseIssueProviderService<Gitl
       // which spreads getAddTaskData(issue) into taskChanges.
       issueState: issue.state,
       issueStatus: issue.status?.name,
+      issueAssigneeUsernames: this._getAssigneeUsernames(issue),
     };
+  }
+
+  private _getAssigneeUsernames(issue: GitlabIssue): string[] {
+    const assignees = issue.assignees ?? (issue.assignee ? [issue.assignee] : []);
+    return [...new Set(assignees.map((user) => user.username).filter(Boolean))].sort(
+      (a, b) => a.localeCompare(b),
+    );
   }
 
   /**
@@ -238,8 +246,14 @@ export class GitlabCommonInterfacesService extends BaseIssueProviderService<Gitl
     // set, the base (updated_at) path keeps them fresh, so a settled task never
     // pays an extra request here.
     const needsSnapshotBackfill = task.issueState === undefined;
+    const needsAssigneeSnapshot = task.issueAssigneeUsernames === undefined;
     const needsStateBaseline = prevSyncedValues['state'] === undefined;
-    if (!labelSyncOn && !needsSnapshotBackfill && !needsStateBaseline) {
+    if (
+      !labelSyncOn &&
+      !needsSnapshotBackfill &&
+      !needsAssigneeSnapshot &&
+      !needsStateBaseline
+    ) {
       return base;
     }
 
@@ -297,6 +311,16 @@ export class GitlabCommonInterfacesService extends BaseIssueProviderService<Gitl
     const remoteStatusName = issue.status?.name;
     if (remoteStatusName !== task.issueStatus) {
       snapshotPortion.issueStatus = remoteStatusName;
+    }
+    const remoteAssigneeUsernames = this._getAssigneeUsernames(issue);
+    if (
+      task.issueAssigneeUsernames === undefined ||
+      task.issueAssigneeUsernames.length !== remoteAssigneeUsernames.length ||
+      task.issueAssigneeUsernames.some(
+        (username, index) => username !== remoteAssigneeUsernames[index],
+      )
+    ) {
+      snapshotPortion.issueAssigneeUsernames = remoteAssigneeUsernames;
     }
 
     const hasLabelUpdate = labelSyncOn && labelsChanged;

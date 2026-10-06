@@ -9,6 +9,7 @@ import { ProjectService } from '../../../project/project.service';
 import { MenuTreeService } from '../../../menu-tree/menu-tree.service';
 import { TaskService } from '../../../tasks/task.service';
 import { IssueProviderActions } from '../../store/issue-provider.actions';
+import { TaskSharedActions } from '../../../../root-store/meta/task-shared.actions';
 import { GitlabCfg } from './gitlab.model';
 import { DEFAULT_GITLAB_CFG } from './gitlab.const';
 import {
@@ -71,6 +72,9 @@ describe('GitlabTreeImportService', () => {
     allTasks$: Observable<unknown[]>;
     moveToProject: jasmine.Spy;
     getByIdWithSubTaskData$: jasmine.Spy;
+    getAllTasksForProject: jasmine.Spy;
+    getArchivedTasks: jasmine.Spy;
+    updateArchiveTasks: jasmine.Spy;
   };
   let projectIdCounter: number;
   let projectTreeState: WritableSignal<MenuTreeTreeNode[]>;
@@ -119,6 +123,9 @@ describe('GitlabTreeImportService', () => {
       getByIdWithSubTaskData$: jasmine
         .createSpy('getByIdWithSubTaskData$')
         .and.callFake((id: string) => of({ id, subTasks: [] })),
+      getAllTasksForProject: jasmine.createSpy('getAllTasksForProject').and.resolveTo([]),
+      getArchivedTasks: jasmine.createSpy('getArchivedTasks').and.resolveTo([]),
+      updateArchiveTasks: jasmine.createSpy('updateArchiveTasks').and.resolveTo(),
     };
 
     TestBed.configureTestingModule({
@@ -144,6 +151,168 @@ describe('GitlabTreeImportService', () => {
     await expectAsync(
       service.importTree({ ...makeCfg(), group: null }, PARENT_PROVIDER_ID),
     ).toBeRejectedWithError(/sourceMode=group/);
+  });
+
+  it('discovers only unmapped, non-ignored projects recursively', async () => {
+    apiSpy.getGroupSubgroups$.and.callFake((path) =>
+      path === 'mygroup' ? of([makeSubgroup('mygroup/sub')]) : of([]),
+    );
+    apiSpy.getGroupProjects$.and.callFake((path) => {
+      if (path === 'mygroup') {
+        return of([makeProject('mygroup/mapped', 1), makeProject('mygroup/ignored', 2)]);
+      }
+      return of([makeProject('mygroup/sub/new-project', 3)]);
+    });
+
+    const result = await service.discoverUnmappedProjects(
+      makeCfg({
+        treeImportMapping: {
+          // eslint-disable-next-line @typescript-eslint/naming-convention
+          'mygroup/mapped': { spProjectId: 'existing', gitlabProjectId: 1 },
+        },
+        treeImportIgnoredProjectPaths: ['mygroup/ignored'],
+      }),
+    );
+
+    expect(result.projects).toEqual([
+      {
+        id: 3,
+        fullPath: 'mygroup/sub/new-project',
+        name: 'new-project',
+      },
+    ]);
+  });
+
+  it('imports only selected new projects while retaining existing mappings', async () => {
+    apiSpy.getGroupSubgroups$.and.returnValue(of([]));
+    apiSpy.getGroupProjects$.and.returnValue(
+      of([
+        makeProject('mygroup/existing', 10),
+        makeProject('mygroup/selected', 11),
+        makeProject('mygroup/not-selected', 12),
+      ]),
+    );
+
+    const result = await service.importTree(
+      makeCfg({
+        treeImportMapping: {
+          // eslint-disable-next-line @typescript-eslint/naming-convention
+          'mygroup/existing': {
+            spProjectId: 'existing-sp-project',
+            gitlabProjectId: 10,
+          },
+        },
+      }),
+      PARENT_PROVIDER_ID,
+      new Set(['mygroup/selected']),
+    );
+
+    expect(result.projectMapping['mygroup/existing']).toBeDefined();
+    expect(result.projectMapping['mygroup/selected']).toBeDefined();
+    expect(result.projectMapping['mygroup/not-selected']).toBeUndefined();
+    expect(projectSpy.add).toHaveBeenCalledOnceWith({ title: 'selected' });
+  });
+
+  it('links a selected existing SP project without creating a duplicate', async () => {
+    apiSpy.getGroupSubgroups$.and.returnValue(of([]));
+    apiSpy.getGroupProjects$.and.returnValue(of([makeProject('mygroup/relay', 13)]));
+
+    const result = await service.importTree(makeCfg(), PARENT_PROVIDER_ID, new Set(), {
+      ['mygroup/relay']: 'existing-relay',
+    });
+
+    expect(result.projectMapping['mygroup/relay']).toEqual({
+      spProjectId: 'existing-relay',
+      gitlabProjectId: 13,
+    });
+    expect(result.reusedProjects).toBe(1);
+    expect(projectSpy.add).not.toHaveBeenCalled();
+    expect(findFolderByName(projectTreeState(), 'mygroup')?.children).toContain({
+      k: MenuTreeKind.PROJECT,
+      id: 'existing-relay',
+    });
+  });
+
+  it('adopts existing GitLab issue tasks when linking an existing SP project', async () => {
+    apiSpy.getGroupSubgroups$.and.returnValue(of([]));
+    apiSpy.getGroupProjects$.and.returnValue(of([makeProject('mygroup/relay', 13)]));
+    taskServiceStub.getAllTasksForProject.and.resolveTo([
+      {
+        id: 'existing-issue-task',
+        issueType: 'GITLAB',
+        issueProviderId: 'standalone-relay-provider',
+        issueId: 'mygroup/relay#42',
+        projectId: 'existing-relay',
+      },
+      {
+        id: 'unrelated-project-task',
+        issueType: 'GITLAB',
+        issueProviderId: 'other-provider',
+        issueId: 'mygroup/other#42',
+        projectId: 'existing-relay',
+      },
+      {
+        id: 'ordinary-task',
+        issueType: null,
+        issueProviderId: null,
+        issueId: null,
+        projectId: 'existing-relay',
+      },
+      {
+        id: 'newly-imported-duplicate',
+        issueType: 'GITLAB',
+        issueProviderId: PARENT_PROVIDER_ID,
+        issueId: 'mygroup/relay#42',
+        projectId: 'existing-relay',
+      },
+    ]);
+
+    await service.importTree(makeCfg(), PARENT_PROVIDER_ID, new Set(), {
+      ['mygroup/relay']: 'existing-relay',
+    });
+
+    expect(taskServiceStub.getAllTasksForProject).toHaveBeenCalledOnceWith(
+      'existing-relay',
+    );
+    const taskUpdate = dispatchedActions().find(
+      (action) => action.type === TaskSharedActions.updateTasks.type,
+    ) as ReturnType<typeof TaskSharedActions.updateTasks> | undefined;
+    expect(taskUpdate?.tasks).toEqual([
+      {
+        id: 'existing-issue-task',
+        changes: { issueProviderId: PARENT_PROVIDER_ID },
+      },
+    ]);
+  });
+
+  it('adopts archived issue tasks through the archive bulk update path', async () => {
+    apiSpy.getGroupSubgroups$.and.returnValue(of([]));
+    apiSpy.getGroupProjects$.and.returnValue(of([makeProject('mygroup/relay', 13)]));
+    const archivedTask = {
+      id: 'archived-issue-task',
+      issueType: 'GITLAB',
+      issueProviderId: 'standalone-relay-provider',
+      issueId: 'mygroup/relay#41',
+      projectId: 'existing-relay',
+    };
+    taskServiceStub.getAllTasksForProject.and.resolveTo([archivedTask]);
+    taskServiceStub.getArchivedTasks.and.resolveTo([archivedTask]);
+
+    await service.importTree(makeCfg(), PARENT_PROVIDER_ID, new Set(), {
+      ['mygroup/relay']: 'existing-relay',
+    });
+
+    expect(taskServiceStub.updateArchiveTasks).toHaveBeenCalledOnceWith([
+      {
+        id: 'archived-issue-task',
+        changes: { issueProviderId: PARENT_PROVIDER_ID },
+      },
+    ]);
+    expect(
+      dispatchedActions().some(
+        (action) => action.type === TaskSharedActions.updateTasks.type,
+      ),
+    ).toBeFalse();
   });
 
   it('creates SP projects + providers for a flat group with two projects', async () => {

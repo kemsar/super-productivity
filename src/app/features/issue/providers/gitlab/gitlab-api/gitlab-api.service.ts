@@ -14,6 +14,7 @@ import { GitlabCfg, GitlabSourceMode } from '../gitlab.model';
 import {
   GitlabAwardEmoji,
   GitlabDiscussion,
+  GitlabOriginalEpic,
   GitlabIssueLink,
   GitlabOriginalComment,
   GitlabOriginalGroupProject,
@@ -165,6 +166,43 @@ export class GitlabApiService {
       },
       cfg,
     ).pipe(take(1));
+  }
+
+  /**
+   * Portfolio planning deliberately scans the complete configured project or
+   * group, independent of the provider's day-to-day import filter. Instance-
+   * wide providers remain assigned-to-me to avoid downloading an entire
+   * GitLab installation.
+   */
+  getPlanningIssues$(cfg: GitlabCfg): Observable<GitlabIssue[]> {
+    const scope = this._getSourceMode(cfg) === 'all-assigned' ? 'assigned_to_me' : 'all';
+    return this._sendIssuePaginatedRequest$(
+      {
+        url: `${this._listIssuesApiLink(cfg)}?state=opened&scope=${scope}&order_by=updated_at&sort=desc${this.getExtraListParams(cfg)}`,
+      },
+      cfg,
+    ).pipe(take(1));
+  }
+
+  /**
+   * Epics are group-scoped and unavailable on some tiers. The planning
+   * collector treats errors as a capability gap and continues with issues,
+   * milestones, and local tasks.
+   */
+  getGroupEpics$(
+    groupIdOrPath: string,
+    cfg: GitlabCfg,
+  ): Observable<GitlabOriginalEpic[]> {
+    const groupURL = assertTruthy(groupIdOrPath).toString().replace(/\//gi, '%2F');
+    return this._sendPaginatedRequest$(
+      {
+        url: `${this._baseApiLink(cfg)}/groups/${groupURL}/epics?state=opened&include_descendant_groups=true`,
+      },
+      cfg,
+    ).pipe(
+      take(1),
+      map((epics: GitlabOriginalEpic[]) => epics ?? []),
+    );
   }
 
   /**

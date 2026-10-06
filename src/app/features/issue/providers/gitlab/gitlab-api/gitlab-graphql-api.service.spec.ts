@@ -337,6 +337,41 @@ describe('GitlabGraphqlApiService', () => {
     });
   });
 
+  describe('getGroupEpicWorkItems$', () => {
+    it('uses the current Epic Work Items query', async () => {
+      const p = firstValueFrom(service.getGroupEpicWorkItems$('odin%2Fsuite', CFG));
+      const req = httpMock.expectOne(GRAPHQL_URL);
+
+      expect(req.request.body.query).toContain('workItems(types: [EPIC]');
+      expect(req.request.body.variables.fullPath).toBe('odin/suite');
+      req.flush({
+        data: {
+          group: {
+            workItems: {
+              nodes: [
+                {
+                  id: 'gid://gitlab/WorkItem/12',
+                  iid: '4',
+                  title: 'Authentication release',
+                  description: 'Coordinate the release.',
+                  state: 'OPEN',
+                  webUrl: 'https://gitlab.com/groups/odin/-/work_items/4',
+                  reference: 'odin&4',
+                  createdAt: '2026-08-01T00:00:00Z',
+                  updatedAt: '2026-09-20T00:00:00Z',
+                  labels: { nodes: [] },
+                  widgets: [],
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      expect((await p)[0].title).toBe('Authentication release');
+    });
+  });
+
   describe('optional work-item relationships', () => {
     it('loads child items from the hierarchy widget', async () => {
       const promise = firstValueFrom(service.getChildItems$('group/repo#42', CFG));

@@ -19,6 +19,18 @@ export interface GitlabDiscoveredProject {
   name: string;
 }
 
+export interface GitlabProjectDiscoveryResult {
+  projects: GitlabDiscoveredProject[];
+}
+
+export interface GitlabProjectDiscoveryCandidate {
+  project: GitlabDiscoveredProject;
+  existingProject: {
+    id: string;
+    title: string;
+  } | null;
+}
+
 import { GitlabTreeImportEntry } from './gitlab.model';
 
 /** Summary returned by the importer for the snack / UI callback. */
