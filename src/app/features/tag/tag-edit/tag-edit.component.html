@@ -4,6 +4,7 @@
 >
   @for (modelItem of tagItems(); track modelItem.id) {
     <mat-chip-row
+      class="tag-edit-chip"
       (removed)="remove(modelItem.id)"
       [removable]="true"
     >

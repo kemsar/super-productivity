@@ -18,12 +18,17 @@
       >{{ tag().icon }}
     </mat-icon>
   }
-} @else {
+} @else if (appearance() !== 'pill') {
   <div
     class="circle"
     [style.background]="color()"
   ></div>
 }
 @if (!isHideTitle()) {
-  <span class="tag-title">{{ tag().title }}</span>
+  @if (scopedLabel(); as scoped) {
+    <span class="tag-title tag-title-scope">{{ scoped.scope }}</span>
+    <span class="tag-title tag-title-value">{{ scoped.value }}</span>
+  } @else {
+    <span class="tag-title">{{ tag().title }}</span>
+  }
 }

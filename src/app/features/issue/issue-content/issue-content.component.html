@@ -41,13 +41,27 @@
                   }
                 }
                 @case (IssueFieldType.CHIPS) {
-                  <mat-chip-listbox [selectable]="false">
-                    @for (chip of getFieldValue(field, currentIssue()); track $index) {
-                      <mat-chip-option [title]="chip.description || ''">
-                        {{ chip.name || chip }}
-                      </mat-chip-option>
-                    }
-                  </mat-chip-listbox>
+                  @if (field.chipStyle === 'tag') {
+                    <div class="tag-listbox">
+                      @for (chip of getFieldValue(field, currentIssue()); track $index) {
+                        <tag
+                          [tag]="{
+                            title: chip.name || chip,
+                            color: chip.color,
+                          }"
+                          [title]="chip.description || ''"
+                        ></tag>
+                      }
+                    </div>
+                  } @else {
+                    <mat-chip-listbox [selectable]="false">
+                      @for (chip of getFieldValue(field, currentIssue()); track $index) {
+                        <mat-chip-option [title]="chip.description || ''">
+                          {{ chip.name || chip }}
+                        </mat-chip-option>
+                      }
+                    </mat-chip-listbox>
+                  }
                 }
                 @case (IssueFieldType.MARKDOWN) {
                   <div

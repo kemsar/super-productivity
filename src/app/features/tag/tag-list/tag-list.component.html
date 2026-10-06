@@ -2,10 +2,16 @@
   <div class="tags-container">
     <div class="tags">
       @for (chip of indicatorChips(); track $index) {
-        <tag [tag]="chip"></tag>
+        <tag
+          [tag]="chip"
+          appearance="pill"
+        ></tag>
       }
       @for (tag of tags(); track tag.id) {
-        <tag [tag]="tag"></tag>
+        <tag
+          [tag]="tag"
+          appearance="pill"
+        ></tag>
       }
     </div>
   </div>

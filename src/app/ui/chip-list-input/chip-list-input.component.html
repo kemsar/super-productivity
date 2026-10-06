@@ -3,6 +3,7 @@
   <mat-chip-grid #chipListElRef>
     @for (modelItem of modelItems; track modelItem.id) {
       <mat-chip-row
+        class="tag-edit-chip"
         (removed)="remove(modelItem.id)"
         [removable]="true"
       >

@@ -19,13 +19,18 @@
         class="title-and-left-btns-wrapper"
         (click)="titleBarClick($event)"
       >
-        @if (isTouchSelectionMode()) {
-          <!-- Selection ring, not a checkmark: a check means done. -->
-          <div
+        @if (isSelectionMode()) {
+          <button
+            type="button"
             class="select-ring"
             [class.isOn]="isMultiSelected()"
-            aria-hidden="true"
-          ></div>
+            role="checkbox"
+            [attr.aria-checked]="isMultiSelected()"
+            [attr.aria-label]="T.F.TASK.MULTI_SELECT.SELECT_TASK | translate"
+            (click)="toggleTaskSelection($event)"
+          >
+            <mat-icon aria-hidden="true">check</mat-icon>
+          </button>
         } @else {
           <done-toggle
             [isDone]="t.isDone"

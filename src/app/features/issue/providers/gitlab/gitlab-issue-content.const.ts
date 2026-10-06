@@ -44,6 +44,7 @@ export const GITLAB_ISSUE_CONTENT_CONFIG: IssueContentConfig<GitlabIssue> = {
     {
       label: T.F.ISSUE.ISSUE_CONTENT.LABELS,
       type: IssueFieldType.CHIPS,
+      chipStyle: 'tag',
       value: (issue: GitlabIssue) => issue.labels?.map((l: string) => ({ name: l })),
       isVisible: (issue: GitlabIssue) => (issue.labels?.length ?? 0) > 0,
     },

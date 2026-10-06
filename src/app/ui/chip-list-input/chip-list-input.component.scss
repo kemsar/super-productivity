@@ -4,4 +4,15 @@
   mat-form-field {
     display: block;
   }
+
+  .tag-edit-chip {
+    --mdc-chip-elevated-container-color: transparent;
+    --mdc-chip-outline-color: transparent;
+  }
+
+  ::ng-deep
+    .tag-edit-chip.mat-mdc-standard-chip.mdc-evolution-chip--with-trailing-action
+    .mdc-evolution-chip__action--primary {
+    padding-left: 0;
+  }
 }

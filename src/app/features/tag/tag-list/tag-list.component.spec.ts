@@ -139,6 +139,41 @@ describe('TagListComponent', () => {
   });
 
   describe('tag resolution', () => {
+    it('should render resolved tags as colored pills', () => {
+      const tag = createMockTag('tag-1', 'Alpha Tag');
+      tagState$.next({
+        ids: ['tag-1'],
+        entities: { 'tag-1': tag },
+      });
+
+      fixture.componentRef.setInput('task', createMockTask({ tagIds: ['tag-1'] }));
+      fixture.detectChanges();
+
+      const tagElement = fixture.nativeElement.querySelector('tag') as HTMLElement;
+      expect(tagElement.classList).toContain('is-pill');
+      expect(tagElement.style.getPropertyValue('--tag-color')).toBe('#ff0000');
+      expect(tagElement.querySelector('.circle')).toBeNull();
+    });
+
+    it('should render nested GitLab scoped labels as split scope and value pills', () => {
+      const tag = createMockTag('tag-1', 'workflow::backend::review');
+      tagState$.next({
+        ids: ['tag-1'],
+        entities: { 'tag-1': tag },
+      });
+
+      fixture.componentRef.setInput('task', createMockTask({ tagIds: ['tag-1'] }));
+      fixture.detectChanges();
+
+      const tagElement = fixture.nativeElement.querySelector('tag') as HTMLElement;
+      expect(tagElement.classList).toContain('is-scoped-pill');
+      expect(tagElement.querySelector('.tag-title-scope')?.textContent).toBe(
+        'workflow::backend',
+      );
+      expect(tagElement.querySelector('.tag-title-value')?.textContent).toBe('review');
+      expect(tagElement.textContent).not.toContain('workflow::backend::review');
+    });
+
     it('should resolve tags when store has data', () => {
       const tag1 = createMockTag('tag-1', 'Alpha Tag');
       const tag2 = createMockTag('tag-2', 'Beta Tag');

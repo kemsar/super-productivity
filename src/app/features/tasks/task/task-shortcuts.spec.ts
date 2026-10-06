@@ -303,6 +303,57 @@ describe('TaskComponent shortcut handling', () => {
     });
   });
 
+  describe('bulk selection control', () => {
+    let multiSelect: {
+      isSelecting: WritableSignal<boolean>;
+      toggle: jasmine.Spy;
+      selectRange: jasmine.Spy;
+    };
+
+    beforeEach(() => {
+      multiSelect = TestBed.inject(
+        TaskMultiSelectService,
+      ) as unknown as typeof multiSelect;
+      multiSelect.toggle = jasmine.createSpy('toggle');
+      multiSelect.selectRange = jasmine.createSpy('selectRange');
+      fixture.detectChanges();
+    });
+
+    it('exposes selection mode whenever multi-select is active', () => {
+      expect(component.isSelectionMode()).toBeFalse();
+
+      multiSelect.isSelecting.set(true);
+
+      expect(component.isSelectionMode()).toBeTrue();
+    });
+
+    it('toggles the task from the dedicated selection control', () => {
+      const ev = new MouseEvent('click', { bubbles: true, cancelable: true });
+      spyOn(component, 'focusSelf');
+
+      component.toggleTaskSelection(ev);
+
+      expect(multiSelect.toggle).toHaveBeenCalledOnceWith('sub-1');
+      expect(multiSelect.selectRange).not.toHaveBeenCalled();
+      expect(ev.defaultPrevented).toBeTrue();
+      expect(component.focusSelf).toHaveBeenCalled();
+    });
+
+    it('extends the selection range when Shift is held', () => {
+      const ev = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        shiftKey: true,
+        metaKey: true,
+      });
+
+      component.toggleTaskSelection(ev);
+
+      expect(multiSelect.selectRange).toHaveBeenCalledOnceWith('sub-1', true);
+      expect(multiSelect.toggle).not.toHaveBeenCalled();
+    });
+  });
+
   it('delegates duplication of the current task', () => {
     const task = createTopLevelTask('Task to duplicate');
     fixture.componentRef.setInput('task', task);
@@ -983,6 +1034,35 @@ describe('TaskComponent shortcut handling', () => {
       selectedTaskId().set('top-1');
 
       component.onToggleDetailPanelBtnClick();
+
+      expect(taskServiceSpy.setSelectedId).toHaveBeenCalledWith(null);
+    });
+
+    it('keeps the panel open when clicking a different task title', () => {
+      setTask({ title: 'Task B' });
+      selectedTaskId().set('task-a');
+      spyOn<any>(component, '_isInnermostTaskFor').and.returnValue(true);
+      component.onHostMouseDown(new MouseEvent('mousedown', { button: 0 }));
+
+      // The focusin handler retargets the open panel before click fires.
+      selectedTaskId().set('top-1');
+      taskServiceSpy.setSelectedId.calls.reset();
+      component.titleBarClick(
+        new MouseEvent('click', { bubbles: true, cancelable: true }),
+      );
+
+      expect(taskServiceSpy.setSelectedId).not.toHaveBeenCalledWith(null);
+    });
+
+    it('still closes the panel when clicking the already-open task title', () => {
+      setTask({ title: 'Task A' });
+      selectedTaskId().set('top-1');
+      spyOn<any>(component, '_isInnermostTaskFor').and.returnValue(true);
+      component.onHostMouseDown(new MouseEvent('mousedown', { button: 0 }));
+
+      component.titleBarClick(
+        new MouseEvent('click', { bubbles: true, cancelable: true }),
+      );
 
       expect(taskServiceSpy.setSelectedId).toHaveBeenCalledWith(null);
     });

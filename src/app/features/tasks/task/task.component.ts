@@ -218,6 +218,7 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
   // Ctrl/Cmd+A, touch tap in selection mode).
   // One O(1) Set lookup per row per selection change; see TaskMultiSelectService.
   isMultiSelected = computed(() => this._multiSelect.selectedIds().has(this.task().id));
+  isSelectionMode = this._multiSelect.isSelecting;
   isTouchSelectionMode = this._multiSelect.isTouchSelectionMode;
   isShowCloseButton = computed(() => {
     // Only show close button when task is selected AND not on mobile (bottom panel)
@@ -451,6 +452,7 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
   private _dragEnterTarget?: HTMLElement;
   private _doubleClickTimeout?: number;
   private _isTaskDeleteTriggered = false;
+  private _selectedTaskIdOnMouseDown: string | null | undefined;
   isContextMenuLoaded = signal(false);
 
   // methods come last
@@ -495,6 +497,10 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
     if (ev.button !== 0 || !this._isInnermostTaskFor(ev.target)) {
       return;
     }
+    // Capture this before the browser moves focus. onFocus may immediately
+    // retarget an open detail panel, and the later click handler must be able
+    // to distinguish that switch from clicking the already-open task.
+    this._selectedTaskIdOnMouseDown = this._taskService.selectedTaskId();
     if (isInteractiveTarget(ev.target)) {
       // Text selection / caret placement inside the title or subtask input.
       return;
@@ -542,6 +548,18 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
       // The detail panel is single-task UI; close it on the first modifier click.
       this._taskService.setSelectedId(null);
     }
+    if (ev.shiftKey) {
+      this._multiSelect.selectRange(id, ev.ctrlKey || ev.metaKey);
+    } else {
+      this._multiSelect.toggle(id);
+    }
+    this.focusSelf();
+  }
+
+  toggleTaskSelection(ev: MouseEvent): void {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const id = this.task().id;
     if (ev.shiftKey) {
       this._multiSelect.selectRange(id, ev.ctrlKey || ev.metaKey);
     } else {
@@ -1307,6 +1325,19 @@ export class TaskComponent implements OnDestroy, AfterViewInit {
     // template side and let the click bubble up to this handler, which then
     // toggles the panel. Editing happens via the pencil hover button.
     if (this.task().title.length) {
+      const selectedTaskIdOnMouseDown = this._selectedTaskIdOnMouseDown;
+      this._selectedTaskIdOnMouseDown = undefined;
+      if (
+        selectedTaskIdOnMouseDown &&
+        selectedTaskIdOnMouseDown !== this.task().id &&
+        this._taskService.selectedTaskId() === this.task().id
+      ) {
+        // Focus already switched the open panel to this task. Do not let the
+        // click that caused that focus immediately toggle the panel closed.
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       this.toggleShowDetailPanel(event);
     } else {
       this.focusSelf();

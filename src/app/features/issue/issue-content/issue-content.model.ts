@@ -16,6 +16,7 @@ export interface IssueFieldConfig<T = IssueData> {
   isVisible?: (issue: T) => boolean;
   customTemplate?: string;
   isFullWidth?: boolean;
+  chipStyle?: 'default' | 'tag';
 }
 
 export interface IssueComment {

@@ -269,9 +269,11 @@
   outline-offset: calc(-1 * var(--focus-ring-width));
 }
 
-// Touch selection mode: the leading slot shows an empty ring that fills solid
-// with the accent when selected (no tick inside).
+// Bulk-selection mode replaces the completion toggle with a visually distinct
+// circular selection control on every input type. Completion remains an
+// explicit action in the bulk toolbar.
 .select-ring {
+  position: relative;
   flex: 0 0 var(--task-icon-size);
   width: var(--task-icon-size);
   height: var(--task-icon-size);
@@ -281,6 +283,23 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-accent-contrast);
+  cursor: pointer;
+
+  mat-icon {
+    position: absolute;
+    width: var(--done-toggle-glyph-size);
+    height: var(--done-toggle-glyph-size);
+    font-size: var(--done-toggle-glyph-size);
+    line-height: var(--done-toggle-glyph-size);
+    opacity: 0;
+    transform: scale(0.6);
+    transition: var(--transition-fast);
+    transition-property: opacity, transform;
+  }
 
   &::before {
     content: '';
@@ -295,6 +314,17 @@
 
   &.isOn::before {
     background: var(--c-accent);
+  }
+
+  &.isOn mat-icon {
+    opacity: 1;
+    transform: scale(0.75);
+  }
+
+  &:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+    border-radius: var(--radius-pill);
   }
 }
 

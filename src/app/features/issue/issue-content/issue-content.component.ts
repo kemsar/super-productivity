@@ -33,6 +33,7 @@ import { T } from '../../../t.const';
 import { devError } from '../../../util/dev-error';
 import { PluginIssueProviderRegistryService } from '../../../plugins/issue-provider/plugin-issue-provider-registry.service';
 import { DateTimeFormatService } from '../../../core/date-time-format/date-time-format.service';
+import { TagComponent } from '../../tag/tag/tag.component';
 
 @Component({
   selector: 'issue-content',
@@ -52,6 +53,7 @@ import { DateTimeFormatService } from '../../../core/date-time-format/date-time-
     JiraToMarkdownPipe,
     SortPipe,
     IssueContentCustomComponent,
+    TagComponent,
   ],
   animations: [expandAnimation],
 })

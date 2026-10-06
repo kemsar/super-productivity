@@ -105,3 +105,9 @@ mat-chip-listbox {
     margin: var(--s-quarter) var(--s-half) var(--s-quarter) 0;
   }
 }
+
+.tag-listbox {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-half);
+}

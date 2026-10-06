@@ -14,6 +14,56 @@
   color: var(--text-color-less-intense);
 }
 
+:host.is-pill {
+  --tag-pill-color: var(--tag-color, var(--text-color-muted));
+
+  min-width: 0;
+  min-height: calc(var(--s2) + var(--s-half));
+  padding: var(--s-quarter) var(--s-half);
+  border: 1px solid color-mix(in srgb, var(--tag-pill-color) 55%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--tag-pill-color) 18%, transparent);
+  color: color-mix(in srgb, var(--tag-pill-color) 45%, var(--text-color));
+
+  .tag-title {
+    color: inherit;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-tight);
+  }
+
+  .tag-ico,
+  .tag-ico-emoji {
+    margin-right: var(--s-quarter) !important;
+  }
+}
+
+:host.is-pill.is-scoped-pill {
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--card-bg);
+  box-shadow: inset 0 0 0 1px var(--tag-pill-color);
+  color: var(--text-color);
+
+  .tag-title {
+    padding-top: var(--s-quarter);
+    padding-bottom: var(--s-quarter);
+  }
+
+  .tag-title-scope {
+    padding-right: calc(var(--s-half) + var(--s-quarter));
+    padding-left: calc(var(--s-half) + var(--s-quarter));
+    background: var(--tag-pill-color);
+    color: var(--tag-contrast-color);
+  }
+
+  .tag-title-value {
+    padding-right: calc(var(--s-half) + var(--s-quarter));
+    padding-left: var(--s-half);
+  }
+}
+
 .tag-title {
   display: block;
   font-size: 12px;

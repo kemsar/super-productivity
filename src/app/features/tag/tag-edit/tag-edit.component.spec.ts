@@ -80,6 +80,14 @@ describe('TagEditComponent', () => {
     expect(fixture.nativeElement.querySelectorAll('mat-chip-row').length).toBe(1);
   });
 
+  it('uses the shared pill appearance inside editable tag chips', () => {
+    const chip = fixture.nativeElement.querySelector('mat-chip-row') as HTMLElement;
+    const tag = chip.querySelector('tag') as HTMLElement;
+
+    expect(chip.classList).toContain('tag-edit-chip');
+    expect(tag.classList).toContain('is-pill');
+  });
+
   describe('keyboard with the autocomplete panel open (#9722)', () => {
     it('Tab accepts the first suggestion instead of creating a new tag', async () => {
       await openPanelWith('ban');

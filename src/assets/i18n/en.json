@@ -2211,6 +2211,7 @@
         },
         "SELECTED_COUNT": "{{count}} selected",
         "SELECT_ENTRY": "Select several tasks…",
+        "SELECT_TASK": "Select task",
         "TASKS_TITLE": {
           "ONE": "{{count}} task",
           "OTHER": "{{count}} tasks"
