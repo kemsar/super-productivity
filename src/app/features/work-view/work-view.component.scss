@@ -62,6 +62,14 @@ h2 {
   }
 }
 
+.codex-today-action {
+  margin-left: var(--s2);
+
+  @include mq(xs, max) {
+    margin-left: var(--s);
+  }
+}
+
 .status-bar {
   display: flex;
   align-items: center;

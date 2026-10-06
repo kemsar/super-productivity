@@ -1,0 +1,26 @@
+:host {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:host ::ng-deep markdown > :first-child {
+  margin-top: 0;
+}
+
+:host ::ng-deep markdown > :last-child {
+  margin-bottom: 0;
+}
+
+:host ::ng-deep table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+:host ::ng-deep th,
+:host ::ng-deep td {
+  padding: 6px 10px;
+  border: 1px solid var(--extra-border-color);
+  text-align: start;
+}

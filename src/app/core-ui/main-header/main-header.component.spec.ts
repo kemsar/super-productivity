@@ -448,6 +448,7 @@ describe('MainHeaderComponent action placement', () => {
             isShowIssuePanel: signal(false),
             isShowNotes,
             isShowScheduleDayPanel: signal(false),
+            isShowCodexChatPanel: signal(false),
             isShowPluginPanel: signal(false),
             activePluginId: signal(null),
           },

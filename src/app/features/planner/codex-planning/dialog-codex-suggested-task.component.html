@@ -1,0 +1,78 @@
+<h2 mat-dialog-title>{{ T.F.PLANNER.CODEX.REVIEW_TASK_TITLE | translate }}</h2>
+
+<mat-dialog-content>
+  <div class="fields">
+    <mat-form-field appearance="outline">
+      <mat-label>{{ T.F.PLANNER.CODEX.TASK_TITLE | translate }}</mat-label>
+      <input
+        matInput
+        maxlength="500"
+        [(ngModel)]="title"
+      />
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>{{ T.F.PLANNER.CODEX.DESCRIPTION | translate }}</mat-label>
+      <textarea
+        matInput
+        rows="6"
+        maxlength="5000"
+        [(ngModel)]="description"
+      ></textarea>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline">
+      <mat-label>{{ T.F.PLANNER.CODEX.PROJECT | translate }}</mat-label>
+      <mat-select
+        [ngModel]="projectId"
+        (ngModelChange)="onProjectChange($event)"
+      >
+        @for (project of data.projects; track project.id) {
+          <mat-option [value]="project.id">{{ project.title }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+
+    @if (selectedProject?.createsGitlabIssue) {
+      <div class="callout callout--info">
+        <p>{{ T.F.PLANNER.CODEX.GITLAB_ISSUE_WILL_BE_CREATED | translate }}</p>
+      </div>
+    }
+
+    <div class="field-row">
+      <mat-form-field appearance="outline">
+        <mat-label>{{ T.F.PLANNER.CODEX.ESTIMATE_MINUTES | translate }}</mat-label>
+        <input
+          matInput
+          type="number"
+          min="0"
+          max="10080"
+          [(ngModel)]="timeEstimateMinutes"
+        />
+      </mat-form-field>
+      <date-picker-input
+        [(ngModel)]="dueDate"
+        [label]="T.F.PLANNER.CODEX.DUE_DAY | translate"
+      />
+    </div>
+  </div>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button
+    mat-button
+    type="button"
+    (click)="cancel()"
+  >
+    {{ T.G.CANCEL | translate }}
+  </button>
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="!title.trim() || !projectId"
+    (click)="create()"
+  >
+    {{ T.F.PLANNER.CODEX.CREATE_TASK | translate }}
+  </button>
+</mat-dialog-actions>

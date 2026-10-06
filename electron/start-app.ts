@@ -32,6 +32,7 @@ import { getIsQuiting, setIsLocked } from './shared-state';
 import { clearStaleLevelDbLocks } from './clear-stale-idb-locks';
 import { evaluateGpuStartupGuard } from './gpu-startup-guard';
 import * as fs from 'fs';
+import { codexPlanningService } from './codex-planning.service';
 
 const ICONS_FOLDER = __dirname + '/assets/icons/';
 const APP_DISPLAY_NAME = 'Super Productivity';
@@ -496,6 +497,7 @@ export const startApp = (): void => {
     }
     // isQuiting=true: all before-close IPC work is complete — safe to clean up.
     idleTimeHandler?.dispose();
+    codexPlanningService.dispose();
     destroyTaskWidget();
     if (global.gc) {
       global.gc();

@@ -5,6 +5,18 @@
     (dayTapped)="planView.scrollToDay($event)"
   />
 }
+@if (isCodexPlanningAvailable && !layoutService.isXs()) {
+  <div class="codex-planning-action">
+    <button
+      mat-stroked-button
+      type="button"
+      (click)="openCodexPlanning()"
+    >
+      <mat-icon>auto_awesome</mat-icon>
+      {{ T.F.PLANNER.CODEX.OPEN | translate }}
+    </button>
+  </div>
+}
 <planner-plan-view
   #planView
   cdkDropListGroup

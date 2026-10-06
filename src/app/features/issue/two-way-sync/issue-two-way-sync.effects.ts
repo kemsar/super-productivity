@@ -308,7 +308,7 @@ export class IssueTwoWaySyncEffects {
         filter(({ task, issue }) => !task.issueId && !issue),
         filter(({ task }) => !task.parentId),
         filter(({ task }) => !!task.projectId),
-        concatMap(({ task }) =>
+        concatMap(({ task, isIgnoreShortSyntax }) =>
           this._store.select(selectEnabledIssueProviders).pipe(
             first(),
             map((providers) =>
@@ -326,23 +326,25 @@ export class IssueTwoWaySyncEffects {
               }
               // Parse quick-add tokens off task.title so the same grammar
               // works for BOTH the overlay and the in-app quick-add bar.
+              // External content (including reviewed email suggestions) sets
+              // isIgnoreShortSyntax and must reach the provider verbatim.
               // The clean title is what we hand to the adapter (GitLab
               // issue title / task retro-link); the extras get merged into
               // the adapter's initial POST when it supports them. Existing
               // task.notes wins over parsed description — the overlay sets
               // notes explicitly, so if that field is present a re-parse
               // would double the content up (#19).
-              const parsed = parseQuickAddText(task.title);
-              const cleanTitle = parsed.title || task.title;
+              const parsed = isIgnoreShortSyntax ? null : parseQuickAddText(task.title);
+              const cleanTitle = parsed?.title || task.title;
               const extras: QuickAddExtras = {
-                assignees: parsed.assignees.length ? parsed.assignees : undefined,
-                labels: parsed.labels.length ? parsed.labels : undefined,
-                milestone: parsed.milestone,
-                dueDate: parsed.dueDate,
-                priority: parsed.priority,
-                status: parsed.status,
-                description: task.notes?.trim() || parsed.description,
-                unresolved: parsed.unresolved.length ? parsed.unresolved : undefined,
+                assignees: parsed?.assignees.length ? parsed.assignees : undefined,
+                labels: parsed?.labels.length ? parsed.labels : undefined,
+                milestone: parsed?.milestone,
+                dueDate: parsed?.dueDate,
+                priority: parsed?.priority,
+                status: parsed?.status,
+                description: task.notes?.trim() || parsed?.description,
+                unresolved: parsed?.unresolved.length ? parsed.unresolved : undefined,
               };
               return this._issueProviderService
                 .getCfgOnce$(provider.id, provider.issueProviderKey)
@@ -374,7 +376,7 @@ export class IssueTwoWaySyncEffects {
                           // dueDate to task.dueDay so ~fri sets a real
                           // due date on the SP side; notes are set on
                           // add via the local REST API and left alone here.
-                          const shouldSetDueDay = parsed.dueDate && !task.dueDay;
+                          const shouldSetDueDay = parsed?.dueDate && !task.dueDay;
                           this._taskService.update(task.id, {
                             issueId,
                             issueType: provider.issueProviderKey,

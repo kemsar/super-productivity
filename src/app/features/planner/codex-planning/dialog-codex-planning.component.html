@@ -1,0 +1,393 @@
+<h1 mat-dialog-title>
+  {{
+    (isTodayMode ? T.F.PLANNER.CODEX.TODAY_TITLE : T.F.PLANNER.CODEX.TITLE) | translate
+  }}
+</h1>
+
+<mat-dialog-content>
+  @if (!status()) {
+    <div class="centered-state">
+      <mat-spinner diameter="32" />
+      <p>{{ T.F.PLANNER.CODEX.CHECKING | translate }}</p>
+    </div>
+  } @else if (!status()!.available) {
+    <p class="error-message">{{ status()!.message }}</p>
+  } @else if (!status()!.signedIn) {
+    <div class="centered-state">
+      <p>{{ T.F.PLANNER.CODEX.SIGN_IN_DESCRIPTION | translate }}</p>
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        [disabled]="isLoading()"
+        (click)="login()"
+      >
+        {{ T.F.PLANNER.CODEX.SIGN_IN | translate }}
+      </button>
+    </div>
+  } @else {
+    @if (!proposal()) {
+      <p class="account-status">
+        {{
+          T.F.PLANNER.CODEX.SIGNED_IN_AS | translate: { account: status()!.accountLabel }
+        }}
+      </p>
+
+      @if (status()!.calendarAvailable) {
+        <p class="connector-note">
+          {{ T.F.PLANNER.CODEX.CALENDAR_INCLUDED | translate }}
+        </p>
+      } @else {
+        <p class="connector-warning">
+          {{ T.F.PLANNER.CODEX.CALENDAR_UNAVAILABLE | translate }}
+        </p>
+      }
+
+      <section class="planning-options">
+        @if (!isTodayMode) {
+          <div>
+            <div class="field-label">{{ T.F.PLANNER.CODEX.HORIZON | translate }}</div>
+            <mat-button-toggle-group
+              [(ngModel)]="horizon"
+              [disabled]="isLoading()"
+              aria-label="Planning horizon"
+            >
+              <mat-button-toggle value="day">{{
+                T.F.PLANNER.CODEX.DAY | translate
+              }}</mat-button-toggle>
+              <mat-button-toggle value="week">{{
+                T.F.PLANNER.CODEX.WEEK | translate
+              }}</mat-button-toggle>
+              <mat-button-toggle value="month">{{
+                T.F.PLANNER.CODEX.MONTH | translate
+              }}</mat-button-toggle>
+            </mat-button-toggle-group>
+          </div>
+        }
+
+        <mat-form-field appearance="outline">
+          <mat-label>{{ T.F.PLANNER.CODEX.ADDITIONAL_PRIORITIES | translate }}</mat-label>
+          <textarea
+            matInput
+            rows="4"
+            maxlength="2000"
+            [(ngModel)]="additionalInstructions"
+            [disabled]="isLoading()"
+            [placeholder]="T.F.PLANNER.CODEX.ADDITIONAL_PRIORITIES_HINT | translate"
+          ></textarea>
+        </mat-form-field>
+
+        @if (status()!.emailAvailable) {
+          <mat-checkbox
+            [(ngModel)]="includeEmail"
+            [disabled]="isLoading()"
+          >
+            {{ T.F.PLANNER.CODEX.INCLUDE_EMAIL | translate }}
+          </mat-checkbox>
+          <p class="privacy-note">{{ T.F.PLANNER.CODEX.EMAIL_PRIVACY | translate }}</p>
+        }
+      </section>
+    } @else {
+      <section class="proposal-header">
+        <h2>{{ proposal()!.title }}</h2>
+      </section>
+
+      <section class="conversation">
+        <h3>{{ T.F.PLANNER.CODEX.CONVERSATION | translate }}</h3>
+        <div class="conversation-history">
+          @for (message of conversation(); track $index) {
+            <article
+              class="conversation-message"
+              [class.user-message]="message.role === 'user'"
+            >
+              <strong>
+                {{
+                  (message.role === 'user'
+                    ? T.F.PLANNER.CODEX.YOU
+                    : T.F.PLANNER.CODEX.CODEX_LABEL
+                  ) | translate
+                }}
+              </strong>
+              <codex-message-content [content]="message.text" />
+            </article>
+          }
+        </div>
+        @if (!isExternalProposal) {
+          <div class="feedback-row">
+            <mat-form-field appearance="outline">
+              <mat-label>{{ T.F.PLANNER.CODEX.FEEDBACK | translate }}</mat-label>
+              <textarea
+                matInput
+                rows="3"
+                maxlength="2000"
+                [(ngModel)]="feedback"
+                [disabled]="isLoading()"
+                [placeholder]="T.F.PLANNER.CODEX.FEEDBACK_HINT | translate"
+              ></textarea>
+            </mat-form-field>
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              [disabled]="isLoading() || !feedback.trim()"
+              (click)="sendFeedback()"
+            >
+              {{ T.F.PLANNER.CODEX.UPDATE_PLAN | translate }}
+            </button>
+          </div>
+        }
+      </section>
+
+      <section>
+        <h3>{{ T.F.PLANNER.CODEX.RECOMMENDATIONS | translate }}</h3>
+        @for (
+          recommendation of proposal()!.recommendations;
+          track recommendation.taskId
+        ) {
+          <article class="recommendation">
+            <mat-checkbox
+              [checked]="selectedTaskIds().has(recommendation.taskId)"
+              [disabled]="isLoading()"
+              (change)="toggleTask(recommendation.taskId, $event.checked)"
+            >
+              <span class="task-title">{{ recommendation.taskTitle }}</span>
+            </mat-checkbox>
+            <div class="schedule">
+              {{ recommendation.scheduledDay }}
+              @if (recommendation.scheduledStart) {
+                · {{ recommendation.scheduledStart }}
+              }
+              · {{ recommendation.priority }}
+            </div>
+            <p>{{ recommendation.reason }}</p>
+          </article>
+        } @empty {
+          <p>{{ T.F.PLANNER.CODEX.NO_RECOMMENDATIONS | translate }}</p>
+        }
+      </section>
+
+      @if (proposal()!.taskUpdates.length) {
+        <section>
+          <h3>{{ T.F.PLANNER.CODEX.TASK_UPDATES | translate }}</h3>
+          @for (update of proposal()!.taskUpdates; track update.taskId) {
+            <article class="recommendation">
+              <mat-checkbox
+                [checked]="selectedUpdateTaskIds().has(update.taskId)"
+                [disabled]="isLoading()"
+                (change)="toggleTaskUpdate(update.taskId, $event.checked)"
+              >
+                <span class="task-title">{{ update.taskTitle }}</span>
+              </mat-checkbox>
+              <ul class="update-fields">
+                @if (update.title !== null) {
+                  <li>
+                    {{ T.F.PLANNER.CODEX.NEW_TITLE | translate }}: {{ update.title }}
+                  </li>
+                }
+                @if (update.notes !== null) {
+                  <li>
+                    {{ T.F.PLANNER.CODEX.UPDATE_NOTES | translate }}:
+                    <span class="update-notes">{{ update.notes }}</span>
+                  </li>
+                }
+                @if (update.timeEstimateMinutes !== null) {
+                  <li>
+                    {{ T.F.PLANNER.CODEX.ESTIMATE_MINUTES | translate }}:
+                    {{ update.timeEstimateMinutes }}
+                  </li>
+                }
+                @if (update.deadlineDay !== null) {
+                  <li>
+                    {{ T.F.PLANNER.CODEX.DEADLINE | translate }}: {{ update.deadlineDay }}
+                  </li>
+                }
+                @if (update.scheduleAction === 'unschedule') {
+                  <li>{{ T.F.PLANNER.CODEX.UNSCHEDULE | translate }}</li>
+                }
+                @if (update.todayMembership !== 'keep') {
+                  <li>
+                    {{
+                      (update.todayMembership === 'add'
+                        ? T.F.PLANNER.CODEX.ADD_TO_TODAY
+                        : T.F.PLANNER.CODEX.REMOVE_FROM_TODAY
+                      ) | translate
+                    }}
+                  </li>
+                }
+              </ul>
+              <p>{{ update.reason }}</p>
+            </article>
+          }
+        </section>
+      }
+
+      @if (proposal()!.taskDeletions.length) {
+        <section>
+          <h3>{{ T.F.PLANNER.CODEX.TASK_DELETIONS | translate }}</h3>
+          <p class="delete-warning">
+            {{ T.F.PLANNER.CODEX.DELETE_WARNING | translate }}
+          </p>
+          @for (deletion of proposal()!.taskDeletions; track deletion.taskId) {
+            <article class="recommendation">
+              <mat-checkbox
+                [checked]="selectedDeletionTaskIds().has(deletion.taskId)"
+                [disabled]="isLoading()"
+                (change)="toggleTaskDeletion(deletion.taskId, $event.checked)"
+              >
+                <span class="task-title">
+                  {{
+                    T.F.PLANNER.CODEX.DELETE_TASK_KEEP
+                      | translate
+                        : {
+                            deleteTitle: deletion.taskTitle,
+                            keepTitle: deletion.retainedTaskTitle,
+                          }
+                  }}
+                </span>
+              </mat-checkbox>
+              <ul class="update-fields">
+                <li>
+                  {{ T.F.PLANNER.CODEX.TIME_TRACKED_MINUTES | translate }}:
+                  {{ deletion.timeSpentMinutes }}
+                </li>
+                <li>
+                  {{ T.F.PLANNER.CODEX.SUBTASK_COUNT | translate }}:
+                  {{ deletion.subTaskCount }}
+                </li>
+                <li>
+                  {{
+                    (deletion.hasNotes
+                      ? T.F.PLANNER.CODEX.HAS_NOTES
+                      : T.F.PLANNER.CODEX.NO_NOTES
+                    ) | translate
+                  }}
+                </li>
+              </ul>
+              <p>{{ deletion.reason }}</p>
+            </article>
+          }
+        </section>
+      }
+
+      @if (proposal()!.suggestedTasks.length) {
+        <section>
+          <h3>{{ T.F.PLANNER.CODEX.SUGGESTED_TASKS | translate }}</h3>
+          <p class="privacy-note">
+            {{ T.F.PLANNER.CODEX.SUGGESTED_TASKS_NOTE | translate }}
+          </p>
+          @for (suggestion of proposal()!.suggestedTasks; track suggestion.title) {
+            <article class="suggestion">
+              <strong>{{ suggestion.title }}</strong>
+              <span>{{ suggestion.source }}</span>
+              <p>{{ suggestion.reason }}</p>
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="
+                  isLoading() || createdSuggestionKeys().has(suggestionKey(suggestion))
+                "
+                (click)="reviewAndCreateTask(suggestion)"
+              >
+                {{
+                  (createdSuggestionKeys().has(suggestionKey(suggestion))
+                    ? T.F.PLANNER.CODEX.CREATED
+                    : T.F.PLANNER.CODEX.REVIEW_AND_CREATE
+                  ) | translate
+                }}
+              </button>
+            </article>
+          }
+        </section>
+      }
+
+      @if (proposal()!.warnings.length) {
+        <section class="warnings">
+          <h3>{{ T.F.PLANNER.CODEX.WARNINGS | translate }}</h3>
+          <ul>
+            @for (warning of proposal()!.warnings; track warning) {
+              <li>{{ warning }}</li>
+            }
+          </ul>
+        </section>
+      }
+    }
+
+    @if (error()) {
+      <p class="error-message">{{ error() }}</p>
+    }
+
+    @if (isLoading()) {
+      <div class="loading-row">
+        <mat-spinner diameter="24" />
+        <span>{{ T.F.PLANNER.CODEX.WORKING | translate }}</span>
+        @if (status()?.signedIn) {
+          <button
+            mat-button
+            type="button"
+            (click)="cancelGeneration()"
+          >
+            {{ T.G.CANCEL | translate }}
+          </button>
+        }
+      </div>
+    }
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button
+    mat-button
+    type="button"
+    [disabled]="isLoading()"
+    (click)="close()"
+  >
+    {{ T.G.CANCEL | translate }}
+  </button>
+  @if (status()?.signedIn && !proposal()) {
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
+      [disabled]="isLoading()"
+      (click)="createPlan()"
+    >
+      {{ T.F.PLANNER.CODEX.CREATE_PLAN | translate }}
+    </button>
+  }
+  @if (proposal()) {
+    @if (!isExternalProposal) {
+      <button
+        mat-button
+        type="button"
+        [disabled]="isLoading()"
+        (click)="startOver()"
+      >
+        {{ T.F.PLANNER.CODEX.START_OVER | translate }}
+      </button>
+    }
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
+      [disabled]="
+        isLoading() ||
+        selectedTaskIds().size +
+          selectedUpdateTaskIds().size +
+          selectedDeletionTaskIds().size ===
+          0
+      "
+      (click)="applyPlan()"
+    >
+      {{
+        T.F.PLANNER.CODEX.APPLY_SELECTED
+          | translate
+            : {
+                count:
+                  selectedTaskIds().size +
+                  selectedUpdateTaskIds().size +
+                  selectedDeletionTaskIds().size,
+              }
+      }}
+    </button>
+  }
+</mat-dialog-actions>

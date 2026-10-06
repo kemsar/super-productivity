@@ -6,6 +6,7 @@ import {
   initGlobalShortcutsIpc,
   initJiraIpc,
   initSystemIpc,
+  initCodexPlanningIpc,
 } from './ipc-handlers';
 import { initClipboardImageHandlers } from './clipboard-image-handler';
 import { initLocalRestApi } from './local-rest-api';
@@ -26,4 +27,5 @@ export const initIpcInterfaces = (): void => {
   initGlobalShortcutsIpc();
   initClipboardImageHandlers();
   initLocalRestApi();
+  initCodexPlanningIpc();
 };

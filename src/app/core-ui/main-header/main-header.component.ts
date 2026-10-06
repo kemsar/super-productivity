@@ -156,6 +156,7 @@ export class MainHeaderComponent implements OnDestroy {
   isShowIssuePanel = this.layoutService.isShowIssuePanel;
   isShowNotes = this.layoutService.isShowNotes;
   isShowScheduleDayPanel = this.layoutService.isShowScheduleDayPanel;
+  isShowCodexChatPanel = this.layoutService.isShowCodexChatPanel;
 
   /**
    * Which right-panel content is open, as one comparable key.
@@ -182,6 +183,9 @@ export class MainHeaderComponent implements OnDestroy {
     }
     if (this.layoutService.isShowPluginPanel()) {
       return `PLUGIN:${this.layoutService.activePluginId()}`;
+    }
+    if (this.isShowCodexChatPanel()) {
+      return 'CODEX_CHAT';
     }
     return null;
   });

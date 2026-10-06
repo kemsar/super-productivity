@@ -414,6 +414,7 @@ export class RightPanelComponent implements AfterViewInit, OnDestroy {
     this._layoutService.hideAddTaskPanel();
     this._layoutService.hideTaskViewCustomizerPanel();
     this._layoutService.hideScheduleDayPanel();
+    this._layoutService.hideCodexChatPanel();
     this._store.dispatch(hidePluginPanel());
 
     this.wasClosed.emit();

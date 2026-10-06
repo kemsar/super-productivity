@@ -19,6 +19,16 @@ import {
   createJiraPreloadApiConsumer,
   toPayloadOnlyIpcListener,
 } from './shared-with-frontend/preload-api';
+import {
+  CodexChatRequest,
+  CodexChatOptions,
+  CodexChatTurnResult,
+  CodexPlanningFeedbackRequest,
+  CodexPlanningRequest,
+  CodexPlanningStatus,
+  CodexPlanningLoginResult,
+  CodexPlanningTurnResult,
+} from './shared-with-frontend/codex-planning.model';
 
 let pluginNodeExecutionApiConsumed = false;
 
@@ -237,6 +247,28 @@ const ea: ElectronAPI = {
   },
 
   consumeJiraApi: () => consumeJiraApi(),
+
+  codexPlanning: {
+    getStatus: () => _invoke(IPC.CODEX_PLANNING_STATUS) as Promise<CodexPlanningStatus>,
+    login: () => _invoke(IPC.CODEX_PLANNING_LOGIN) as Promise<CodexPlanningLoginResult>,
+    createPlan: (request: CodexPlanningRequest) =>
+      _invoke(
+        IPC.CODEX_PLANNING_CREATE_PLAN,
+        request,
+      ) as Promise<CodexPlanningTurnResult>,
+    refinePlan: (request: CodexPlanningFeedbackRequest) =>
+      _invoke(
+        IPC.CODEX_PLANNING_REFINE_PLAN,
+        request,
+      ) as Promise<CodexPlanningTurnResult>,
+    endSession: (sessionId: string) =>
+      _invoke(IPC.CODEX_PLANNING_END_SESSION, sessionId) as Promise<void>,
+    getChatOptions: () => _invoke(IPC.CODEX_CHAT_OPTIONS) as Promise<CodexChatOptions>,
+    sendChatMessage: (request: CodexChatRequest) =>
+      _invoke(IPC.CODEX_CHAT_SEND_MESSAGE, request) as Promise<CodexChatTurnResult>,
+    resetChat: () => _invoke(IPC.CODEX_CHAT_RESET) as Promise<void>,
+    cancel: () => _invoke(IPC.CODEX_PLANNING_CANCEL) as Promise<void>,
+  },
 
   // Plugin API
   consumePluginNodeExecutionApi: () => {

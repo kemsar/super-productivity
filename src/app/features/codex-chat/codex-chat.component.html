@@ -1,0 +1,205 @@
+<section class="chat-shell">
+  <header class="chat-header">
+    <div>
+      <h2>{{ T.F.PLANNER.CODEX.CHAT_TITLE | translate }}</h2>
+      <p>{{ T.F.PLANNER.CODEX.CHAT_DESCRIPTION | translate }}</p>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      [disabled]="chat.isLoading() || chat.messages().length === 0"
+      [attr.aria-label]="T.F.PLANNER.CODEX.CLEAR_CHAT | translate"
+      [title]="T.F.PLANNER.CODEX.CLEAR_CHAT | translate"
+      (click)="chat.clear()"
+    >
+      <mat-icon>delete_sweep</mat-icon>
+    </button>
+  </header>
+
+  @if (chat.status()?.signedIn && chat.options().models.length) {
+    <div class="chat-controls">
+      <label>
+        <span>{{ T.F.PLANNER.CODEX.CHAT_MODEL | translate }}</span>
+        <select
+          [ngModel]="chat.selectedModel()"
+          [disabled]="chat.isLoading()"
+          (ngModelChange)="chat.setModel($event)"
+        >
+          @for (model of chat.options().models; track model.id) {
+            <option [value]="model.id">{{ model.displayName }}</option>
+          }
+        </select>
+      </label>
+      @if (chat.options().modes.length) {
+        <label>
+          <span>{{ T.F.PLANNER.CODEX.CHAT_MODE | translate }}</span>
+          <select
+            [ngModel]="chat.selectedMode()"
+            [disabled]="chat.isLoading()"
+            (ngModelChange)="chat.selectedMode.set($event)"
+          >
+            @for (mode of chat.options().modes; track mode.id) {
+              <option [value]="mode.id">{{ mode.displayName }}</option>
+            }
+          </select>
+        </label>
+      }
+      <label>
+        <span>{{ T.F.PLANNER.CODEX.CHAT_REASONING | translate }}</span>
+        <select
+          [ngModel]="chat.selectedReasoningEffort()"
+          [disabled]="chat.isLoading()"
+          (ngModelChange)="chat.selectedReasoningEffort.set($event)"
+        >
+          @for (effort of chat.reasoningEfforts(); track effort.id) {
+            <option [value]="effort.id">{{ effort.id }}</option>
+          }
+        </select>
+      </label>
+      <label>
+        <span>{{ T.F.PLANNER.CODEX.CHAT_CONTEXT | translate }}</span>
+        <select
+          [ngModel]="chat.contextMode()"
+          [disabled]="chat.isLoading()"
+          (ngModelChange)="chat.contextMode.set($event)"
+        >
+          <option value="auto">
+            {{ T.F.PLANNER.CODEX.CHAT_CONTEXT_AUTO | translate }}
+          </option>
+          <option value="general">
+            {{ T.F.PLANNER.CODEX.CHAT_CONTEXT_GENERAL | translate }}
+          </option>
+          <option value="workspace">
+            {{ T.F.PLANNER.CODEX.CHAT_CONTEXT_WORKSPACE | translate }}
+          </option>
+        </select>
+      </label>
+    </div>
+  }
+
+  <div class="messages">
+    @if (!chat.status()) {
+      <div class="centered-state">
+        <mat-spinner diameter="28" />
+        <span>{{ T.F.PLANNER.CODEX.CHECKING | translate }}</span>
+      </div>
+    } @else if (!chat.status()!.available) {
+      <p class="error-message">{{ chat.status()!.message }}</p>
+    } @else if (!chat.status()!.signedIn) {
+      <div class="centered-state">
+        <p>{{ T.F.PLANNER.CODEX.SIGN_IN_DESCRIPTION | translate }}</p>
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          [disabled]="chat.isLoading()"
+          (click)="chat.login()"
+        >
+          {{ T.F.PLANNER.CODEX.SIGN_IN | translate }}
+        </button>
+      </div>
+    } @else {
+      @for (message of chat.messages(); track message.id) {
+        <article
+          class="message"
+          [class.user-message]="message.role === 'user'"
+        >
+          <strong>
+            {{
+              (message.role === 'user'
+                ? T.F.PLANNER.CODEX.YOU
+                : T.F.PLANNER.CODEX.CODEX_LABEL
+              ) | translate
+            }}
+          </strong>
+          <codex-message-content [content]="message.text" />
+        </article>
+      } @empty {
+        <div class="empty-state">
+          <p class="empty-message">{{ T.F.PLANNER.CODEX.CHAT_EMPTY | translate }}</p>
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            [disabled]="chat.isLoading()"
+            (click)="reviewWorkInbox()"
+          >
+            {{ T.F.PLANNER.CODEX.CHAT_REVIEW_WORK_INBOX | translate }}
+          </button>
+        </div>
+      }
+
+      @if (chat.proposal()) {
+        <section class="proposal-card callout callout--info">
+          <mat-icon aria-hidden="true">edit_calendar</mat-icon>
+          <div>
+            <strong>{{ T.F.PLANNER.CODEX.CHAT_PROPOSAL_TITLE | translate }}</strong>
+            <codex-message-content [content]="chat.proposal()!.summary" />
+            <div class="proposal-actions">
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                [disabled]="chat.isLoading()"
+                (click)="reviewProposal()"
+              >
+                {{ T.F.PLANNER.CODEX.CHAT_REVIEW_CHANGES | translate }}
+              </button>
+              <button
+                mat-button
+                type="button"
+                [disabled]="chat.isLoading()"
+                (click)="chat.dismissProposal()"
+              >
+                {{ T.G.DISMISS | translate }}
+              </button>
+            </div>
+          </div>
+        </section>
+      }
+    }
+
+    @if (chat.error()) {
+      <p class="error-message">{{ chat.error() }}</p>
+    }
+
+    @if (chat.isLoading() && chat.status()?.signedIn) {
+      <div class="working-state">
+        <mat-spinner diameter="22" />
+        <span>{{ T.F.PLANNER.CODEX.CHAT_WORKING | translate }}</span>
+        <button
+          mat-button
+          type="button"
+          (click)="chat.cancel()"
+        >
+          {{ T.G.CANCEL | translate }}
+        </button>
+      </div>
+    }
+  </div>
+
+  @if (chat.status()?.signedIn) {
+    <div class="composer">
+      <mat-form-field appearance="outline">
+        <textarea
+          matInput
+          rows="3"
+          maxlength="10000"
+          [(ngModel)]="draft"
+          [disabled]="chat.isLoading()"
+          [placeholder]="T.F.PLANNER.CODEX.CHAT_PLACEHOLDER | translate"
+          (keydown)="onComposerKeydown($event)"
+        ></textarea>
+      </mat-form-field>
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        [disabled]="chat.isLoading() || !draft.trim()"
+        (click)="send()"
+      >
+        {{ T.F.PLANNER.CODEX.SEND | translate }}
+      </button>
+    </div>
+  }
+</section>

@@ -9,10 +9,9 @@ import { DEFAULT_GLOBAL_CONFIG } from '../../../features/config/default-global-c
 import { AppFeaturesConfig } from '../../../features/config/global-config.model';
 
 /**
- * Each panel toggle is gated on its own app feature, and the mobile bottom
- * nav's panels menu mirrors these three exactly (`mobile-bottom-nav.component`).
- * A button added here without a matching entry there is how a panel ends up
- * with no home below 600px.
+ * Each configured panel toggle is gated on its app feature. The desktop-only
+ * Codex entry point is additionally gated by IS_ELECTRON and deliberately has
+ * no mobile-nav counterpart.
  */
 describe('DesktopPanelButtonsComponent', () => {
   let appFeatures: ReturnType<typeof signal<AppFeaturesConfig>>;
@@ -36,6 +35,7 @@ describe('DesktopPanelButtonsComponent', () => {
     fixture.componentRef.setInput('isShowScheduleDayPanel', false);
     fixture.componentRef.setInput('isShowIssuePanel', false);
     fixture.componentRef.setInput('isShowNotes', false);
+    fixture.componentRef.setInput('isShowCodexChatPanel', false);
     fixture.detectChanges();
     return fixture;
   };

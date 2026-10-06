@@ -1,0 +1,159 @@
+:host {
+  display: block;
+}
+
+mat-dialog-content {
+  width: min(1120px, 88vw);
+  max-height: calc(92vh - 140px);
+}
+
+.centered-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s);
+  padding: var(--s4) var(--s2);
+  text-align: center;
+}
+
+.account-status,
+.connector-note,
+.privacy-note,
+.schedule,
+.suggestion span {
+  color: var(--text-color-muted);
+}
+
+.connector-warning {
+  color: var(--c-warn);
+}
+
+.delete-warning {
+  color: var(--c-warn);
+}
+
+.planning-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+
+.field-label {
+  margin-bottom: var(--s-half);
+  font-weight: var(--font-weight-semibold);
+}
+
+.proposal-header,
+section + section {
+  margin-top: var(--s2);
+}
+
+.conversation-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-half);
+  max-height: 52vh;
+  overflow-y: auto;
+}
+
+.conversation-message {
+  align-self: flex-start;
+  max-width: 88%;
+  padding: var(--s);
+  border-radius: var(--card-border-radius);
+  background: var(--bg-lighter);
+}
+
+.conversation-message.user-message {
+  align-self: flex-end;
+  background: var(--bg-lightest);
+}
+
+.conversation-message p {
+  margin: var(--s-quarter) 0 0;
+  white-space: pre-wrap;
+}
+
+.feedback-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--s);
+  align-items: start;
+  margin-top: var(--s);
+}
+
+.feedback-row mat-form-field {
+  width: 100%;
+}
+
+.proposal-header h2,
+section h3 {
+  margin-bottom: var(--s-half);
+}
+
+.recommendation,
+.suggestion {
+  margin-bottom: var(--s);
+  padding: var(--s);
+  border-radius: var(--card-border-radius);
+  background: var(--bg-lighter);
+}
+
+.recommendation p,
+.suggestion p {
+  margin: var(--s-half) 0 0;
+}
+
+.task-title {
+  font-weight: var(--font-weight-semibold);
+}
+
+.schedule {
+  margin-top: var(--s-quarter);
+  font-size: var(--font-size-sm);
+}
+
+.suggestion {
+  display: grid;
+  gap: var(--s-half);
+
+  button {
+    justify-self: start;
+  }
+}
+
+.update-fields {
+  margin: var(--s-half) 0 0;
+  padding-left: var(--s3);
+  color: var(--text-color-muted);
+  font-size: var(--font-size-sm);
+}
+
+.update-notes {
+  display: block;
+  margin-top: var(--s-quarter);
+  white-space: pre-wrap;
+}
+
+.warnings,
+.error-message {
+  color: var(--c-warn);
+}
+
+.loading-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s);
+  margin-top: var(--s2);
+}
+
+@media (max-width: 600px) {
+  mat-dialog-content {
+    width: auto;
+  }
+
+  .feedback-row {
+    grid-template-columns: 1fr;
+  }
+}

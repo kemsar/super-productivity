@@ -1,0 +1,7 @@
+@for (segment of segments(); track $index) {
+  @if (segment.type === 'mermaid') {
+    <codex-mermaid-flowchart [source]="segment.content" />
+  } @else {
+    <markdown [data]="segment.content" />
+  }
+}

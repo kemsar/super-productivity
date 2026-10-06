@@ -10,6 +10,8 @@ import {
   toggleTaskViewCustomizerPanel,
   toggleScheduleDayPanel,
   hideScheduleDayPanel,
+  toggleCodexChatPanel,
+  hideCodexChatPanel,
 } from './store/layout.actions';
 import { Observable } from 'rxjs';
 import { select, Store } from '@ngrx/store';
@@ -22,6 +24,7 @@ import {
   selectIsShowPluginPanel,
   selectIsShowTaskViewCustomizerPanel,
   selectIsShowScheduleDayPanel,
+  selectIsShowCodexChatPanel,
 } from './store/layout.reducer';
 import { map } from 'rxjs/operators';
 import { BreakpointObserver } from '@angular/cdk/layout';
@@ -111,6 +114,11 @@ export class LayoutService {
 
   readonly isShowScheduleDayPanel = toSignal(
     this._store$.pipe(select(selectIsShowScheduleDayPanel)),
+    { initialValue: false },
+  );
+
+  readonly isShowCodexChatPanel = toSignal(
+    this._store$.pipe(select(selectIsShowCodexChatPanel)),
     { initialValue: false },
   );
 
@@ -362,5 +370,13 @@ export class LayoutService {
 
   hideScheduleDayPanel(): void {
     this._store$.dispatch(hideScheduleDayPanel());
+  }
+
+  toggleCodexChatPanel(): void {
+    this._store$.dispatch(toggleCodexChatPanel());
+  }
+
+  hideCodexChatPanel(): void {
+    this._store$.dispatch(hideCodexChatPanel());
   }
 }

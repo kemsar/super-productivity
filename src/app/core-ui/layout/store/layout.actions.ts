@@ -42,3 +42,7 @@ export const togglePluginPanel = createAction(
 export const toggleScheduleDayPanel = createAction('[Layout] Toggle ScheduleDayPanel');
 
 export const hideScheduleDayPanel = createAction('[Layout] Hide ScheduleDayPanel');
+
+export const toggleCodexChatPanel = createAction('[Layout] Toggle CodexChatPanel');
+
+export const hideCodexChatPanel = createAction('[Layout] Hide CodexChatPanel');

@@ -106,6 +106,11 @@ import { PluginIndexComponent } from '../../plugins/ui/plugin-index/plugin-index
 import { PluginBridgeService } from '../../plugins/plugin-bridge.service';
 import { PlainspaceClaimPoolComponent } from '../plainspace/claim-pool/claim-pool.component';
 import { PlainspaceSharedTask } from '../plainspace/plainspace-shared-task.model';
+import { IS_ELECTRON } from '../../app.constants';
+import {
+  DialogCodexPlanningComponent,
+  DialogCodexPlanningData,
+} from '../planner/codex-planning/dialog-codex-planning.component';
 
 // Stable reference used as the toSignal initial value below so the deselect
 // effect can tell "the customized list hasn't emitted yet" apart from a
@@ -172,12 +177,13 @@ export class WorkViewComponent implements OnInit, OnDestroy {
   private _calendarIntegrationService = inject(CalendarIntegrationService);
   private _globalTrackingIntervalService = inject(GlobalTrackingIntervalService);
   protected readonly dragDelayForTouch = dragDelayForTouch;
+  readonly isCodexPlanningAvailable = IS_ELECTRON;
 
   isProjectContext = toSignal(this.workContextService.isActiveWorkContextProject$, {
     initialValue: false,
   });
 
-  private _isTodayContext = toSignal(
+  readonly isTodayContext = toSignal(
     this.workContextService.activeWorkContext$.pipe(
       map((ctx) => ctx.id === TODAY_TAG.id),
     ),
@@ -191,7 +197,7 @@ export class WorkViewComponent implements OnInit, OnDestroy {
    * regular tag or a non-work-view route.
    */
   private _isEmbeddableContext = computed(
-    () => this.isProjectContext() || this._isTodayContext(),
+    () => this.isProjectContext() || this.isTodayContext(),
   );
 
   /**
@@ -588,6 +594,19 @@ export class WorkViewComponent implements OnInit, OnDestroy {
 
   resetBreakTimer(): void {
     this.takeABreakService.resetTimer();
+  }
+
+  openCodexPlanning(): void {
+    this._matDialog.open<DialogCodexPlanningComponent, DialogCodexPlanningData, number>(
+      DialogCodexPlanningComponent,
+      {
+        width: '1200px',
+        maxWidth: '96vw',
+        height: '92vh',
+        disableClose: true,
+        data: { mode: 'today' },
+      },
+    );
   }
 
   async moveDoneToArchive(): Promise<void> {

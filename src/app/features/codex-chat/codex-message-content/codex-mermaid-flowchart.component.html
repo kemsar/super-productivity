@@ -1,0 +1,90 @@
+@if (diagram(); as flow) {
+  <div class="diagram-shell">
+    <svg
+      role="img"
+      aria-label="Flowchart"
+      [attr.viewBox]="'0 0 ' + flow.width + ' ' + flow.height"
+      [style.min-width.px]="flow.width"
+    >
+      <defs>
+        <marker
+          id="codex-flow-arrow"
+          markerWidth="8"
+          markerHeight="8"
+          refX="7"
+          refY="4"
+          orient="auto"
+        >
+          <path d="M0,0 L8,4 L0,8 Z" />
+        </marker>
+      </defs>
+      @for (edge of flow.edges; track edge.from + edge.to + $index) {
+        <line
+          [attr.x1]="edge.x1"
+          [attr.y1]="edge.y1"
+          [attr.x2]="edge.x2"
+          [attr.y2]="edge.y2"
+          [class.dashed]="edge.dashed"
+          marker-end="url(#codex-flow-arrow)"
+        />
+        @if (edge.label) {
+          <text
+            class="edge-label"
+            text-anchor="middle"
+            [attr.x]="edge.labelX"
+            [attr.y]="edge.labelY"
+          >
+            {{ edge.label }}
+          </text>
+        }
+      }
+      @for (node of flow.nodes; track node.id) {
+        @if (node.shape === 'diamond') {
+          <polygon
+            [attr.points]="
+              node.x +
+              90 +
+              ',' +
+              node.y +
+              ' ' +
+              (node.x + 180) +
+              ',' +
+              (node.y + 29) +
+              ' ' +
+              (node.x + 90) +
+              ',' +
+              (node.y + 58) +
+              ' ' +
+              node.x +
+              ',' +
+              (node.y + 29)
+            "
+          />
+        } @else {
+          <rect
+            [attr.x]="node.x"
+            [attr.y]="node.y"
+            width="180"
+            height="58"
+            [attr.rx]="node.shape === 'round' ? 18 : 6"
+          />
+        }
+        <text
+          class="node-label"
+          text-anchor="middle"
+          dominant-baseline="middle"
+          [attr.x]="node.x + 90"
+          [attr.y]="node.y + 29"
+        >
+          {{ node.label }}
+        </text>
+      }
+    </svg>
+  </div>
+} @else {
+  <div class="unsupported">
+    <strong>Mermaid diagram</strong>
+    <p>This diagram uses syntax that the built-in flowchart renderer does not support.</p>
+    <pre><code>{{ source() }}</code></pre>
+  </div>
+}

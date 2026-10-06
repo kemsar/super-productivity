@@ -33,6 +33,7 @@ import { NavigationEnd, Router } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { isTouchActive } from '../../util/input-intent';
 import { PanelContentService, PanelContentType } from '../panels/panel-content.service';
+import { CodexChatComponent } from '../codex-chat/codex-chat.component';
 
 // Keep in sync with CSS var --transition-duration-m
 const CLOSE_ANIMATION_MS = 225;
@@ -52,6 +53,7 @@ export type RightPanelContentPanelType = PanelContentType;
     TaskDetailPanelComponent,
     PluginPanelContainerComponent,
     ScheduleDayPanelComponent,
+    CodexChatComponent,
   ],
 })
 export class RightPanelContentComponent implements OnDestroy {
@@ -165,6 +167,7 @@ export class RightPanelContentComponent implements OnDestroy {
       isShowTaskViewCustomizerPanel,
       isShowPluginPanel,
       isShowScheduleDayPanel,
+      isShowCodexChatPanel,
     } = layoutState;
 
     const isWorkView = this._isWorkViewUrl(currentRoute);
@@ -183,7 +186,8 @@ export class RightPanelContentComponent implements OnDestroy {
         isShowAddTaskPanel ||
         isShowTaskViewCustomizerPanel ||
         isShowPluginPanel ||
-        isShowScheduleDayPanel
+        isShowScheduleDayPanel ||
+        isShowCodexChatPanel
       ) && targetPanel !== TaskDetailTargetPanel.DONT_OPEN_PANEL
     );
   });
@@ -286,6 +290,7 @@ export class RightPanelContentComponent implements OnDestroy {
     this.layoutService.hideAddTaskPanel();
     this.layoutService.hideTaskViewCustomizerPanel();
     this.layoutService.hideScheduleDayPanel();
+    this.layoutService.hideCodexChatPanel();
     this.store.dispatch(hidePluginPanel());
     this.onClose();
   }

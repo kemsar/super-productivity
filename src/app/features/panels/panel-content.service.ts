@@ -15,7 +15,8 @@ export type PanelContentType =
   | 'ISSUE_PANEL'
   | 'TASK_VIEW_CUSTOMIZER_PANEL'
   | 'PLUGIN'
-  | 'SCHEDULE_DAY_PANEL';
+  | 'SCHEDULE_DAY_PANEL'
+  | 'CODEX_CHAT';
 
 @Injectable({ providedIn: 'root' })
 export class PanelContentService {
@@ -49,6 +50,7 @@ export class PanelContentService {
       isShowTaskViewCustomizerPanel,
       isShowPluginPanel,
       isShowScheduleDayPanel,
+      isShowCodexChatPanel,
     } = layoutState;
 
     if (isShowNotes) return 'NOTES';
@@ -56,6 +58,7 @@ export class PanelContentService {
     if (isShowTaskViewCustomizerPanel) return 'TASK_VIEW_CUSTOMIZER_PANEL';
     if (isShowPluginPanel) return 'PLUGIN';
     if (isShowScheduleDayPanel) return 'SCHEDULE_DAY_PANEL';
+    if (isShowCodexChatPanel) return 'CODEX_CHAT';
     if (selectedTask) return 'TASK';
     return null;
   });
@@ -70,6 +73,7 @@ export class PanelContentService {
       isShowTaskViewCustomizerPanel,
       isShowPluginPanel,
       isShowScheduleDayPanel,
+      isShowCodexChatPanel,
     } = layoutState;
     return !!(
       selectedTask ||
@@ -77,7 +81,8 @@ export class PanelContentService {
       isShowIssuePanel ||
       isShowTaskViewCustomizerPanel ||
       isShowPluginPanel ||
-      isShowScheduleDayPanel
+      isShowScheduleDayPanel ||
+      isShowCodexChatPanel
     );
   });
 

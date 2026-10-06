@@ -4,12 +4,15 @@ import {
   hidePluginPanel,
   showAddTaskBar,
   showPluginPanel,
+  hideScheduleDayPanel,
+  hideCodexChatPanel,
   toggleIssuePanel,
+  toggleScheduleDayPanel,
+  toggleCodexChatPanel,
   togglePluginPanel,
   toggleShowNotes,
   toggleTaskViewCustomizerPanel,
 } from './layout.actions';
-import { toggleScheduleDayPanel, hideScheduleDayPanel } from './layout.actions';
 import {
   Action,
   createFeatureSelector,
@@ -29,6 +32,8 @@ export interface LayoutState {
   isShowPluginPanel: boolean;
   activePluginId: string | null;
   isShowScheduleDayPanel: boolean;
+  /** Optional for state persisted before the desktop Codex chat existed. */
+  isShowCodexChatPanel?: boolean;
 }
 
 export const INITIAL_LAYOUT_STATE: LayoutState = {
@@ -40,6 +45,7 @@ export const INITIAL_LAYOUT_STATE: LayoutState = {
   isShowPluginPanel: false,
   activePluginId: null,
   isShowScheduleDayPanel: false,
+  isShowCodexChatPanel: false,
 };
 
 export const selectLayoutFeatureState =
@@ -85,6 +91,11 @@ export const selectIsShowScheduleDayPanel = createSelector(
   (state) => state.isShowScheduleDayPanel,
 );
 
+export const selectIsShowCodexChatPanel = createSelector(
+  selectLayoutFeatureState,
+  (state) => state.isShowCodexChatPanel === true,
+);
+
 const ALL_PANEL_CONTENT_HIDDEN: Partial<LayoutState> = {
   isShowNotes: false,
   isShowIssuePanel: false,
@@ -92,6 +103,7 @@ const ALL_PANEL_CONTENT_HIDDEN: Partial<LayoutState> = {
   isShowPluginPanel: false,
   activePluginId: null,
   isShowScheduleDayPanel: false,
+  isShowCodexChatPanel: false,
 };
 
 const _reducer = createReducer<LayoutState>(
@@ -156,6 +168,15 @@ const _reducer = createReducer<LayoutState>(
     ...state,
     ...ALL_PANEL_CONTENT_HIDDEN,
     isShowScheduleDayPanel: false,
+  })),
+  on(toggleCodexChatPanel, (state) => ({
+    ...state,
+    ...ALL_PANEL_CONTENT_HIDDEN,
+    isShowCodexChatPanel: !state.isShowCodexChatPanel,
+  })),
+  on(hideCodexChatPanel, (state) => ({
+    ...state,
+    isShowCodexChatPanel: false,
   })),
 );
 

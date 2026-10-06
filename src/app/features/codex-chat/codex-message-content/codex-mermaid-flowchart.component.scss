@@ -1,0 +1,64 @@
+:host {
+  display: block;
+  margin: 12px 0;
+}
+
+.diagram-shell {
+  overflow-x: auto;
+  padding: 12px;
+  border: 1px solid var(--extra-border-color);
+  border-radius: 8px;
+  background: var(--bg-lighter);
+}
+
+svg {
+  display: block;
+  width: 100%;
+  max-height: 520px;
+}
+
+rect,
+polygon {
+  fill: var(--bg);
+  stroke: var(--text-color-muted);
+  stroke-width: 1.5;
+}
+
+line {
+  stroke: var(--text-color-muted);
+  stroke-width: 1.5;
+}
+
+line.dashed {
+  stroke-dasharray: 7 5;
+}
+
+marker path {
+  fill: var(--text-color-muted);
+}
+
+text {
+  fill: var(--text-color);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.edge-label {
+  font-size: 10px;
+  fill: var(--text-color-muted);
+}
+
+.unsupported {
+  padding: 12px;
+  border: 1px solid var(--extra-border-color);
+  border-radius: 8px;
+}
+
+.unsupported p {
+  color: var(--text-color-muted);
+}
+
+pre {
+  overflow-x: auto;
+  white-space: pre-wrap;
+}

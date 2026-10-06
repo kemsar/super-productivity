@@ -8,3 +8,9 @@
     min-height: 0;
   }
 }
+
+.codex-planning-action {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--s) var(--s2) 0;
+}

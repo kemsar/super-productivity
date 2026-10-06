@@ -1274,6 +1274,68 @@ describe('IssueTwoWaySyncEffects', () => {
       adapterRegistry.unregister('TEST_PROVIDER');
     }));
 
+    it('should preserve external titles and use notes as the issue description', fakeAsync(() => {
+      const createIssueSpy = jasmine.createSpy('createIssue').and.resolveTo({
+        issueId: 'new-issue-1',
+        issueNumber: 42,
+        issueData: { summary: 'Email from @alex about #release' },
+      });
+      const adapter = createMockAdapter({
+        createIssue: createIssueSpy,
+        getFieldMappings: jasmine.createSpy('getFieldMappings').and.returnValue([]),
+        getSyncConfig: jasmine.createSpy('getSyncConfig').and.returnValue({}),
+      });
+      adapterRegistry.register('TEST_PROVIDER', adapter);
+
+      const provider = createMockIssueProvider({
+        id: 'provider-1',
+        issueProviderKey: 'TEST_PROVIDER' as any,
+        defaultProjectId: 'project-1',
+        pluginConfig: { isAutoCreateIssues: true },
+      } as any);
+      store.overrideSelector(selectEnabledIssueProviders, [provider]);
+      store.refreshState();
+      issueProviderServiceSpy.getCfgOnce$.and.returnValue(of(provider));
+
+      const task = createMockTask({
+        id: 'task-from-email',
+        title: 'Email from @alex about #release',
+        notes: 'Reviewed email context',
+        projectId: 'project-1',
+        parentId: undefined,
+        issueId: undefined,
+      });
+      taskServiceSpy.getByIdOnce$.and.returnValue(of(task));
+      effects.autoCreateIssueOnTaskAdd$.subscribe();
+
+      actions$.next(
+        TaskSharedActions.addTask({
+          task,
+          workContextId: 'project-1',
+          workContextType: WorkContextType.PROJECT,
+          isAddToBacklog: false,
+          isAddToBottom: false,
+          isIgnoreShortSyntax: true,
+        }),
+      );
+      tick();
+
+      expect(createIssueSpy).toHaveBeenCalledWith(
+        'Email from @alex about #release',
+        provider,
+        {
+          projectId: 'project-1',
+          extras: jasmine.objectContaining({
+            description: 'Reviewed email context',
+            assignees: undefined,
+            labels: undefined,
+          }),
+        },
+      );
+
+      adapterRegistry.unregister('TEST_PROVIDER');
+    }));
+
     it('should not create issue when task already has an issueId', fakeAsync(() => {
       const createIssueSpy = jasmine.createSpy('createIssue').and.resolveTo({
         issueId: 'new-issue-1',

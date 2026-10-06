@@ -12,6 +12,12 @@ import { PlannerCalendarNavComponent } from './planner-calendar-nav/planner-cale
 import { PlannerService } from './planner.service';
 import { LayoutService } from '../../core-ui/layout/layout.service';
 import { selectPlannerDayMap } from './store/planner.selectors';
+import { MatButton } from '@angular/material/button';
+import { MatIcon } from '@angular/material/icon';
+import { TranslatePipe } from '@ngx-translate/core';
+import { MatDialog } from '@angular/material/dialog';
+import { IS_ELECTRON } from '../../app.constants';
+import { DialogCodexPlanningComponent } from './codex-planning/dialog-codex-planning.component';
 
 @Component({
   selector: 'planner',
@@ -23,6 +29,9 @@ import { selectPlannerDayMap } from './store/planner.selectors';
     PlannerPlanViewComponent,
     CdkScrollable,
     PlannerCalendarNavComponent,
+    MatButton,
+    MatIcon,
+    TranslatePipe,
   ],
 })
 export class PlannerComponent {
@@ -30,8 +39,10 @@ export class PlannerComponent {
   private _dateService = inject(DateService);
   private _plannerService = inject(PlannerService);
   layoutService = inject(LayoutService);
+  private _matDialog = inject(MatDialog);
 
   readonly T = T;
+  readonly isCodexPlanningAvailable = IS_ELECTRON;
 
   private _days = toSignal(this._plannerService.days$, { initialValue: [] });
   private _plannerDayMap = toSignal(this._store.select(selectPlannerDayMap), {
@@ -74,5 +85,17 @@ export class PlannerComponent {
           }),
         );
       });
+  }
+
+  openCodexPlanning(): void {
+    this._matDialog.open<DialogCodexPlanningComponent, undefined, number>(
+      DialogCodexPlanningComponent,
+      {
+        width: '1200px',
+        maxWidth: '96vw',
+        height: '92vh',
+        disableClose: true,
+      },
+    );
   }
 }

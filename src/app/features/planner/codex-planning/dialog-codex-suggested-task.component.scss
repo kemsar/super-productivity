@@ -1,0 +1,25 @@
+:host {
+  display: block;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s);
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s);
+}
+
+.callout {
+  margin-bottom: var(--s);
+}
+
+@media (max-width: 600px) {
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+}

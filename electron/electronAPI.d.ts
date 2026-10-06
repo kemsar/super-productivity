@@ -23,6 +23,7 @@ import {
 } from './shared-with-frontend/local-rest-api.model';
 import { ElectronDistChannel } from './shared-with-frontend/get-dist-channel';
 import { JiraElectronApi } from './shared-with-frontend/jira-request.model';
+import { CodexPlanningApi } from './shared-with-frontend/codex-planning.model';
 
 export interface ElectronAPI {
   on(channel: string, listener: (...args: unknown[]) => void): void;
@@ -271,6 +272,8 @@ export interface ElectronAPI {
   onSwitchTask(listener: (taskId: string) => void): void;
 
   consumeJiraApi(): JiraElectronApi | null;
+
+  codexPlanning: CodexPlanningApi;
 
   consumePluginNodeExecutionApi(): PluginNodeExecutionElectronApi | null;
 

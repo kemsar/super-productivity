@@ -13,12 +13,25 @@ import { LayoutService } from '../../layout/layout.service';
 import { T } from '../../../t.const';
 import { KeyboardConfig } from '@sp/keyboard-config';
 import { GlobalConfigService } from '../../../features/config/global-config.service';
+import { IS_ELECTRON } from '../../../app.constants';
 
 @Component({
   selector: 'desktop-panel-buttons',
   standalone: true,
   imports: [MatIconButton, MatIcon, MatTooltip, TranslatePipe],
   template: `
+    @if (isCodexAvailable) {
+      <button
+        class="panel-btn"
+        [class.isActive]="isShowCodexChatPanel()"
+        (click)="layoutService.toggleCodexChatPanel()"
+        mat-icon-button
+        [matTooltip]="T.MH.CODEX_CHAT | translate"
+      >
+        <mat-icon>auto_awesome</mat-icon>
+      </button>
+    }
+
     @if (isScheduleDayPanelEnabled()) {
       <button
         class="panel-btn e2e-toggle-schedule-day-panel"
@@ -99,6 +112,7 @@ import { GlobalConfigService } from '../../../features/config/global-config.serv
 })
 export class DesktopPanelButtonsComponent {
   readonly T = T;
+  readonly isCodexAvailable = IS_ELECTRON;
   readonly layoutService = inject(LayoutService);
   private readonly _configService = inject(GlobalConfigService);
 
@@ -106,6 +120,7 @@ export class DesktopPanelButtonsComponent {
   readonly isShowScheduleDayPanel = input.required<boolean>();
   readonly isShowIssuePanel = input.required<boolean>();
   readonly isShowNotes = input.required<boolean>();
+  readonly isShowCodexChatPanel = input.required<boolean>();
 
   readonly isIssuesPanelEnabled = computed(
     () => this._configService.appFeatures().isIssuesPanelEnabled,

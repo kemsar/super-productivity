@@ -1,4 +1,6 @@
-@if (panelContent() === 'ISSUE_PANEL') {
+@if (panelContent() === 'CODEX_CHAT') {
+  <codex-chat [@slideInFromRight]></codex-chat>
+} @else if (panelContent() === 'ISSUE_PANEL') {
   @defer (prefetch on idle) {
     <issue-panel [@slideInFromRight]></issue-panel>
   }
