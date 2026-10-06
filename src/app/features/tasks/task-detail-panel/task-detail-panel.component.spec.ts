@@ -257,8 +257,8 @@ describe('TaskDetailPanelComponent', () => {
     }));
   });
 
-  describe('mobile task actions', () => {
-    it('shows a single more-actions button in the mobile header', () => {
+  describe('task actions', () => {
+    it('shows a single more-actions button in the task detail header', () => {
       const moreButton: HTMLButtonElement | null = fixture.nativeElement.querySelector(
         '.task-detail-more-btn',
       );
@@ -287,11 +287,11 @@ describe('TaskDetailPanelComponent', () => {
       expect(moreButton.getAttribute('aria-expanded')).toBe('true');
     });
 
-    it('hides the mobile actions above the mobile breakpoint', () => {
+    it('keeps the actions available above the mobile breakpoint', () => {
       isXs.set(false);
       fixture.detectChanges();
 
-      expect(fixture.nativeElement.querySelector('.task-detail-more-btn')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.task-detail-more-btn')).not.toBeNull();
     });
 
     it('uses the responsive layout signal for mobile panel defaults', () => {
