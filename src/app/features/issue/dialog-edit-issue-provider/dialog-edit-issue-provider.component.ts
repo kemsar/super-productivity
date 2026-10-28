@@ -67,7 +67,6 @@ import { applyPluginOAuthOverrides } from './plugin-oauth-config-overrides.util'
 import { IS_NATIVE_PLATFORM } from '../../../util/is-native-platform';
 // Trello is now a plugin — board selection is a dynamic `loadOptions` select field
 // ClickUp is now a plugin — no built-in config component needed
-import { NextcloudDeckAdditionalCfgComponent } from '../providers/nextcloud-deck/nextcloud-deck-additional-cfg.component';
 import { GitlabAdditionalCfgComponent } from '../providers/gitlab/gitlab-additional-cfg/gitlab-additional-cfg.component';
 import { TaskService } from '../../tasks/task.service';
 import { firstValueFrom } from 'rxjs';
@@ -104,7 +103,6 @@ type OptionsLoadState = 'idle' | 'loading' | 'loaded' | 'empty' | 'failed';
     MatButton,
     MatIcon,
     MatDialogTitle,
-    NextcloudDeckAdditionalCfgComponent,
     GitlabAdditionalCfgComponent,
     ChipListInputComponent,
   ],

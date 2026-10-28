@@ -8,6 +8,7 @@ export const getCodexExecutableCandidates = (
 ): string[] => {
   const candidates = configured ? [configured] : [];
   if (platform === 'darwin') {
+    candidates.push('/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex');
     const archPackage = arch === 'arm64' ? 'darwin-arm64' : 'darwin-x64';
     const triple = arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin';
     candidates.push(

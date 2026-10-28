@@ -25,13 +25,23 @@ export interface QuickAddExtras {
 
 export interface IssueSyncAdapter<TCfg> {
   getFieldMappings(): FieldMapping[];
-  getSyncConfig(cfg: TCfg): FieldSyncConfig;
+  /**
+   * Per-field directions. With the issue as fetched, a provider can narrow
+   * them for that item (e.g. a repeating item's time is pull only).
+   */
+  getSyncConfig(cfg: TCfg, issue?: Record<string, unknown>): FieldSyncConfig;
   fetchIssue(issueId: string, cfg: TCfg): Promise<Record<string, unknown>>;
+  /**
+   * May resolve to the item as the write left it (the write's own answer).
+   * The engine then reads the new marker from it instead of fetching the item
+   * again: a re-fetch could already include someone else's later change and
+   * mark it as seen without pulling it.
+   */
   pushChanges(
     issueId: string,
     changes: Record<string, unknown>,
     cfg: TCfg,
-  ): Promise<void>;
+  ): Promise<void | Record<string, unknown>>;
   extractSyncValues(issue: Record<string, unknown>): Record<string, unknown>;
   /** Extract the provider-specific last-updated marker (e.g. timestamp or etag hash) */
   getIssueLastUpdated?(issue: Record<string, unknown>): number;
@@ -43,11 +53,14 @@ export interface IssueSyncAdapter<TCfg> {
    * group provider with tree-import; issue #26). Adapters that ignore it
    * (e.g. Plainspace, which targets its cfg's single space) can simply drop
    * the arg.
+   * `ctx.taskId` is the SP task the issue is created for; a provider can derive
+   * a deterministic remote id from it so a repeated create can't duplicate.
    */
   createIssue?(
     title: string,
     cfg: TCfg,
     taskContext?: {
+      taskId?: string;
       projectId?: string | null;
       /**
        * Optional parsed extras from the quick-add overlay's natural-language

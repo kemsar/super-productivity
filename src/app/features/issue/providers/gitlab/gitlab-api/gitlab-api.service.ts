@@ -44,7 +44,6 @@ import { SearchResultItem } from '../../../issue.model';
 import { GITLAB_TYPE, ISSUE_PROVIDER_HUMANIZED } from '../../../issue.const';
 import { assertTruthy } from '../../../../../util/assert-truthy';
 import { handleIssueProviderHttpError$ } from '../../../handle-issue-provider-http-error';
-import { IssueLog } from '../../../../../core/log';
 
 @Injectable({
   providedIn: 'root',
@@ -54,8 +53,6 @@ export class GitlabApiService {
   private _http = inject(HttpClient);
 
   getById$(id: string, cfg: GitlabCfg): Observable<GitlabIssue> {
-    IssueLog.log(this._issueApiLink(cfg, id));
-
     return this._sendIssuePaginatedRequest$(
       {
         url: this._issueApiLink(cfg, id),
@@ -88,7 +85,10 @@ export class GitlabApiService {
 
   private getCustomFilterParam(cfg: GitlabCfg): string {
     if (cfg.filter) {
-      return `&${cfg.filter}`;
+      // The filter is a raw query fragment (`key=val&key2=val2`), so only the
+      // fragment delimiter is escaped: a literal "#" (e.g. a `C#` label) would
+      // otherwise cut off every parameter after it (#10151).
+      return `&${cfg.filter.replace(/#/g, '%23')}`;
     } else {
       return '';
     }
@@ -145,7 +145,7 @@ export class GitlabApiService {
     // burst of thousands of requests that GitLab rate-limited with a 429 — see #9034.
     return this._sendIssueRequestFirstPage$(
       {
-        url: `${this._listIssuesApiLink(cfg)}?search=${searchText}${this.getScopeParam(
+        url: `${this._listIssuesApiLink(cfg)}?search=${encodeURIComponent(searchText)}${this.getScopeParam(
           cfg,
         )}&order_by=updated_at${this.getExtraListParams(
           cfg,
@@ -901,7 +901,6 @@ export class GitlabApiService {
       },
     ];
     // NOTE: DO NOT LOG allArgs - contains PRIVATE-TOKEN in headers
-    // IssueLog.log(allArgs);
 
     const req = new HttpRequest(p.method, p.url, ...allArgs);
 
@@ -919,7 +918,6 @@ export class GitlabApiService {
   }
 
   private _issueApiLink(cfg: GitlabCfg, issueId: string): string {
-    IssueLog.log(issueId);
     const { project, projectIssueId } = getPartsFromGitlabIssueId(issueId);
     return `${this._projectApiLink(cfg, project)}/issues/${projectIssueId}`;
   }
