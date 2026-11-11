@@ -88,7 +88,6 @@ import { CollapsibleComponent } from '../../ui/collapsible/collapsible.component
 import { SnackService } from '../../core/snack/snack.service';
 import { GlobalConfigService } from '../config/global-config.service';
 import { Store } from '@ngrx/store';
-import { TaskSharedActions } from '../../root-store/meta/task-shared.actions';
 import { TODAY_TAG } from '../tag/tag.const';
 import { LS } from '../../core/persistence/storage-keys.const';
 import { FinishDayBtnComponent } from './finish-day-btn/finish-day-btn.component';
@@ -107,7 +106,9 @@ import { PluginBridgeService } from '../../plugins/plugin-bridge.service';
 import { PlainspaceClaimPoolComponent } from '../plainspace/claim-pool/claim-pool.component';
 import { PlainspaceSharedTask } from '../plainspace/plainspace-shared-task.model';
 import { IS_ELECTRON } from '../../app.constants';
-import {
+import { CalmTodayComponent } from './calm-today/calm-today.component';
+import { TaskReplanButtonComponent } from '../tasks/task-replan/task-replan-button.component';
+import type {
   DialogCodexPlanningComponent,
   DialogCodexPlanningData,
 } from '../planner/codex-planning/dialog-codex-planning.component';
@@ -129,6 +130,8 @@ const INITIAL_CUSTOMIZED_UNDONE_TASKS: CustomizedUndoneTasks = { list: [] };
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    CalmTodayComponent,
+    TaskReplanButtonComponent,
     CdkDropListGroup,
     CdkDropList,
     CdkDrag,
@@ -242,6 +245,9 @@ export class WorkViewComponent implements OnInit, OnDestroy {
     this._store.select(selectStartOfNextDayDiffMs),
     { initialValue: 0 },
   );
+  readonly todayEnd = computed(() =>
+    getEndOfTodayTime(this.todayStr(), this._startOfNextDayDiffMs()),
+  );
   // Re-evaluate the now/end-of-today window on a coarse tick so tasks and events
   // drop out of "Later Today" once they start. Nothing is dispatched when a start
   // time passes, so without this both lists would keep showing an appointment
@@ -300,6 +306,7 @@ export class WorkViewComponent implements OnInit, OnDestroy {
     initialValue: 0,
   });
   selectedTaskId = this.taskService.selectedTaskId;
+  readonly isTodayTaskListExpanded = signal(false);
   isOnTodayList = toSignal(this.workContextService.isTodayList$, { initialValue: false });
   isDoneHidden = signal(!!localStorage.getItem(LS.DONE_TASKS_HIDDEN));
   isLaterTodayHidden = signal(!!localStorage.getItem(LS.LATER_TODAY_TASKS_HIDDEN));
@@ -598,7 +605,9 @@ export class WorkViewComponent implements OnInit, OnDestroy {
     this.takeABreakService.resetTimer();
   }
 
-  openCodexPlanning(): void {
+  async openCodexPlanning(): Promise<void> {
+    const { DialogCodexPlanningComponent } =
+      await import('../planner/codex-planning/dialog-codex-planning.component');
     this._matDialog.open<DialogCodexPlanningComponent, DialogCodexPlanningData, number>(
       DialogCodexPlanningComponent,
       {
@@ -627,17 +636,6 @@ export class WorkViewComponent implements OnInit, OnDestroy {
         nr: doneTasks.length,
       },
     });
-  }
-
-  addAllOverdueToMyDay(): void {
-    const overdueTasks = this.overdueTasks();
-    this._store.dispatch(
-      TaskSharedActions.planTasksForToday({
-        taskIds: overdueTasks.map((t) => t.id),
-        today: this._dateService.todayStr(),
-        startOfNextDayDiffMs: this._dateService.getStartOfNextDayDiffMs(),
-      }),
-    );
   }
 
   // Reject task drags into the section-reorder list (cdkDropListGroup
@@ -844,6 +842,13 @@ export class WorkViewComponent implements OnInit, OnDestroy {
    * pointless op to every device. Returns whether it opened something.
    */
   private _expandCollapsedUndoneContainerFor(taskId: string): boolean {
+    if (
+      this.isTodayContext() &&
+      !this.isTodayTaskListExpanded() &&
+      this._hasTaskInList(this.customizedUndoneTasks().list, taskId)
+    ) {
+      this.isTodayTaskListExpanded.set(true);
+    }
     // Same order as the template's `@if` chain: `grouped` first, sections only
     // when there is no grouping. Testing `isCustomized()` first would diverge
     // while the customizer is switched off — that signal flips synchronously

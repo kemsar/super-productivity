@@ -73,6 +73,8 @@ import { getPluralKey } from '../../util/get-plural-key';
 import { shareReplayUntil } from '../../util/share-replay-until';
 import { unToggleCheckboxesInMarkdownTxt } from '../../util/untoggle-checkboxes-in-markdown-txt';
 import { PlanTasksTomorrowComponent } from './plan-tasks-tomorrow/plan-tasks-tomorrow.component';
+import { TaskReplanService } from '../../features/tasks/task-replan/task-replan.service';
+import { TaskReplanButtonComponent } from '../../features/tasks/task-replan/task-replan-button.component';
 import {
   SimpleCounterSummaryItem,
   SimpleCounterSummaryItemComponent,
@@ -89,6 +91,7 @@ export const FINISH_DAY_FINAL_SYNC_TIMEOUT_MS = SYNC_WAIT_TIMEOUT_MS;
   styleUrls: ['./daily-summary.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    TaskReplanButtonComponent,
     MatAnchor,
     MatIcon,
     InlineInputComponent,
@@ -126,6 +129,7 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
   private readonly _syncWrapperService = inject(SyncWrapperService);
   private readonly _operationWriteFlushService = inject(OperationWriteFlushService);
   private readonly _beforeFinishDayService = inject(BeforeFinishDayService);
+  readonly replan = inject(TaskReplanService);
   private readonly _simpleCounterService = inject(SimpleCounterService);
   private readonly _dateService = inject(DateService);
   private readonly _metricService = inject(MetricService);
@@ -340,6 +344,7 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
 
   async finishDay(): Promise<void> {
     try {
+      if (this.isForToday && !(await this.replan.open('finish'))) return;
       await this._beforeFinishDayService.executeActions(this.dayStr);
       // Wait for any ongoing sync to complete before archiving to avoid DB lock errors.
       // Use a 30-second timeout to prevent hanging indefinitely if sync is stuck.

@@ -59,19 +59,24 @@ import { _MISSING_PROJECT_ } from '../project/project.const';
 import { IssueProviderService } from './issue-provider.service';
 import { PendingRemoteIssueDeleteService } from './two-way-sync/pending-remote-issue-delete.service';
 import { CalendarIntegrationService } from '../calendar-integration/calendar-integration.service';
-import { getCalendarEventIdCandidates } from '../calendar-integration/get-calendar-event-id-candidates';
 import { Store } from '@ngrx/store';
 import { selectEnabledIssueProviders } from './store/issue-provider.selectors';
 import { getErrorTxt } from '../../util/get-error-text';
 import { getDbDateStr } from '../../util/get-db-date-str';
 import { TODAY_TAG } from '../tag/tag.const';
-import typia from 'typia';
+import { getIssueAddTaskData } from './issue-add-task-data.util';
 import { GlobalProgressBarService } from '../../core-ui/global-progress-bar/global-progress-bar.service';
 import { NavigateToTaskService } from '../../core-ui/navigate-to-task/navigate-to-task.service';
 import { PluginIssueProviderAdapterService } from '../../plugins/issue-provider/plugin-issue-provider-adapter.service';
 import { PluginIssueProviderRegistryService } from '../../plugins/issue-provider/plugin-issue-provider-registry.service';
 import { RecentIssueCreationsService } from './two-way-sync/recent-issue-creations.service';
 import { PlainspaceIssue } from './providers/plainspace/plainspace-issue.model';
+import { GitlabCfg } from './providers/gitlab/gitlab.model';
+import { generateGitlabTaskIdForConfig } from './providers/gitlab/generate-gitlab-task-id';
+import {
+  adoptMappedGitlabTasksFromLegacyProvider,
+  getIssueIdCandidates,
+} from './issue-import-dedupe.util';
 
 /**
  * Plainspace reuses one issue id per series (#10074). Completion advances the
@@ -113,6 +118,7 @@ export class IssueService {
   private _pluginRegistry = inject(PluginIssueProviderRegistryService);
   private _recentCreations = inject(RecentIssueCreationsService);
   private _globalConfigService = inject(GlobalConfigService);
+  private readonly _pendingIssueAdds = new Map<string, Promise<string | undefined>>();
 
   ISSUE_SERVICE_MAP: { [key: string]: IssueServiceInterface } = {
     [GITLAB_TYPE]: this._gitlabCommonInterfacesService,
@@ -304,8 +310,9 @@ export class IssueService {
       });
     }
 
-    const allExistingIssueIds: string[] | number[] =
-      await this._taskService.getAllIssueIdsForProviderEverywhere(issueProviderId);
+    const allExistingIssueIds = (
+      await this._taskService.getAllIssueIdsForProviderEverywhere(issueProviderId)
+    ).map(String);
     // A task whose remote delete is still to come is no longer among them, but
     // its item is about to be deleted remotely: not new. Pending before the
     // request too, as a delete that completes while it is in flight leaves the
@@ -319,30 +326,23 @@ export class IssueService {
         !this._pendingRemoteIssueDelete.has(issueProviderId, String(issue.id)),
     );
 
-    // Two-layer dedupe against issue #26's duplicate-on-first-create race:
-    //   1. Refresh the store-derived id set right before filtering. Yields
-    //      a microtask so any queued retro-link dispatches from a
-    //      concurrent `autoCreateIssueOnTaskAdd$` land first. Catches the
-    //      case where GitLab responded and the store update ran while we
-    //      were awaiting `getNewIssuesToAddToBacklog`.
-    //   2. Additionally reject issues the auto-create effect published to
-    //      `RecentIssueCreationsService.markCreated` — a cache populated
-    //      the instant the remote responds, before the retro-link
-    //      dispatch. Covers the harder case where the remote POST is
-    //      still in flight past our re-read (network variance, slow-lane
-    //      GitLab), i.e. the list-issues call returned the just-created
-    //      issue before the store retro-link fired at all.
+    // Re-read after queued retro-links, then also consult the short-lived
+    // creation cache for remote POSTs whose local link has not landed yet.
     await new Promise((resolve) => setTimeout(resolve, 0));
-    const freshExistingIssueIds =
-      (await this._taskService.getAllIssueIdsForProviderEverywhere(
-        issueProviderId,
-      )) as string[];
+    const freshExistingIssueIds = new Set(
+      (await this._taskService.getAllIssueIdsForProviderEverywhere(issueProviderId)).map(
+        String,
+      ),
+    );
+    const issueIdsQueuedForImport = new Set<string>();
     const issuesToAdd: IssueDataReduced[] = potentialIssuesToAdd.filter(
       (issue: IssueDataReduced): boolean => {
-        const issueIdStr = issue.id as string;
-        if (freshExistingIssueIds.includes(issueIdStr)) return false;
+        const issueIdStr = String(issue.id);
+        if (freshExistingIssueIds.has(issueIdStr)) return false;
         if (this._recentCreations.wasRecentlyCreated(issueProviderId, issueIdStr))
           return false;
+        if (issueIdsQueuedForImport.has(issueIdStr)) return false;
+        issueIdsQueuedForImport.add(issueIdStr);
         return true;
       },
     );
@@ -352,7 +352,7 @@ export class IssueService {
     // Kept out of `issuesToAdd` so the import snack below still counts imports.
     const reactivationCandidates: IssueDataReduced[] = potentialIssuesToAdd.filter(
       (issue: IssueDataReduced): boolean =>
-        (allExistingIssueIds as string[]).includes(issue.id as string) &&
+        allExistingIssueIds.includes(String(issue.id)) &&
         isIssueAwaitingNextOccurrence(providerKey, issue),
     );
     if (reactivationCandidates.length) {
@@ -364,24 +364,23 @@ export class IssueService {
       );
     }
 
-    issuesToAdd.forEach((issue: IssueDataReduced) => {
-      // TODO add correct project id
-      // Every import here is an automatic backlog poll targeting the provider's
-      // default project, so the currently-viewed context is incidental and must
-      // not leak its tag onto the task (#8673). Flagging it here (rather than in
-      // the effect) also covers the classic poll's mid-fetch context-switch race
-      // — getTaskDefaults reads the *live* context after several awaits.
-      this.addTaskFromIssue({
+    const importedIssues: IssueDataReduced[] = [];
+    for (const issue of issuesToAdd) {
+      // The provider's default project, not the live UI context, owns auto-imports.
+      const taskId = await this.addTaskFromIssue({
         issueDataReduced: issue,
         issueProviderId,
         issueProviderKey: providerKey,
         isAddToBacklog: true,
         isAutoImport: true,
       });
-    });
+      if (taskId) {
+        importedIssues.push(issue);
+      }
+    }
 
-    if (issuesToAdd.length === 1) {
-      const issueTitle = this._getAddTaskData(providerKey, issuesToAdd[0]).title;
+    if (importedIssues.length === 1) {
+      const issueTitle = this._getAddTaskData(providerKey, importedIssues[0]).title;
       this._snackService.open({
         svgIco: this._getProviderIcon(providerKey),
         msg: T.F.ISSUE.S.IMPORTED_SINGLE_ISSUE,
@@ -393,7 +392,7 @@ export class IssueService {
           issueTitle,
         },
       });
-    } else if (issuesToAdd.length > 1) {
+    } else if (importedIssues.length > 1) {
       this._snackService.open({
         svgIco: this._getProviderIcon(providerKey),
         msg: T.F.ISSUE.S.IMPORTED_MULTIPLE_ISSUES,
@@ -402,7 +401,7 @@ export class IssueService {
           issuesStr: this._translateService.instant(
             this._getIssueStrings(providerKey).ISSUES_STR,
           ),
-          nr: issuesToAdd.length,
+          nr: importedIssues.length,
         },
       });
     }
@@ -586,41 +585,110 @@ export class IssueService {
       throw new Error('No issueData');
     }
 
-    const issueIdCandidates = this._getIssueIdCandidates(
-      issueProviderKey,
-      issueDataReduced,
+    const providerCfg = await firstValueFrom(
+      this._issueProviderService.getCfgOnce$(issueProviderId, issueProviderKey),
     );
+    const issueId = String(issueDataReduced.id);
+    const gitlabCfg = providerCfg as Partial<GitlabCfg>;
+    const stableIssueId =
+      issueProviderKey === GITLAB_TYPE
+        ? generateGitlabTaskIdForConfig(issueProviderId, issueId, gitlabCfg)
+        : issueId;
+    const pendingAddKey = `${issueProviderKey}\0${issueProviderId}\0${stableIssueId}`;
+    const pendingAdd = this._pendingIssueAdds.get(pendingAddKey);
+    if (pendingAdd) {
+      return pendingAdd;
+    }
+
+    const addPromise = this._addTaskFromIssue({
+      issueDataReduced,
+      issueProviderId,
+      issueProviderKey,
+      additional,
+      isAddToBacklog,
+      isForceDefaultProject,
+      isAutoImport,
+      providerCfg,
+    }).finally(() => {
+      if (this._pendingIssueAdds.get(pendingAddKey) === addPromise) {
+        this._pendingIssueAdds.delete(pendingAddKey);
+      }
+    });
+    this._pendingIssueAdds.set(pendingAddKey, addPromise);
+    return addPromise;
+  }
+
+  private async _addTaskFromIssue({
+    issueDataReduced,
+    issueProviderId,
+    issueProviderKey,
+    additional = {},
+    isAddToBacklog = false,
+    isForceDefaultProject = false,
+    isAutoImport = false,
+    providerCfg,
+  }: {
+    issueDataReduced: IssueDataReduced;
+    issueProviderId: string;
+    issueProviderKey: IssueProviderKey;
+    additional?: Partial<Task>;
+    isAddToBacklog?: boolean;
+    isForceDefaultProject?: boolean;
+    isAutoImport?: boolean;
+    providerCfg: IssueProvider;
+  }): Promise<string | undefined> {
+    const issueIdCandidates = await getIssueIdCandidates(
+      this._taskService,
+      issueProviderKey,
+      issueProviderId,
+      issueDataReduced,
+      providerCfg,
+    );
+
+    if (
+      await adoptMappedGitlabTasksFromLegacyProvider(
+        this._taskService,
+        issueProviderKey,
+        issueProviderId,
+        issueDataReduced.id.toString(),
+        issueIdCandidates,
+        providerCfg,
+      )
+    ) {
+      return undefined;
+    }
 
     if (
       await this._checkAndHandleIssueAlreadyAdded(
         issueProviderKey,
         issueProviderId,
         issueDataReduced.id.toString(),
-        { issueIdCandidates },
+        { issueIdCandidates, isAutoImport },
       )
     ) {
       return undefined;
     }
 
-    // For calendar events, use deterministic ID to prevent duplicates across devices
     if (issueProviderKey === ICAL_TYPE) {
       additional = {
         ...additional,
         id: generateCalendarTaskId(issueProviderId, issueDataReduced.id.toString()),
       };
     } else if (issueProviderKey === PLAINSPACE_TYPE) {
-      // Plainspace auto-imports in the background on every device, so concurrent
-      // imports of the same issue must converge on one task id (see
-      // generatePlainspaceTaskId) instead of creating cross-device duplicates.
       additional = {
         ...additional,
         id: generatePlainspaceTaskId(issueProviderId, issueDataReduced.id.toString()),
       };
+    } else if (issueProviderKey === GITLAB_TYPE) {
+      additional = {
+        ...additional,
+        id: generateGitlabTaskIdForConfig(
+          issueProviderId,
+          issueDataReduced.id.toString(),
+          providerCfg as Partial<GitlabCfg>,
+        ),
+      };
     }
-
-    const providerCfg = await firstValueFrom(
-      this._issueProviderService.getCfgOnce$(issueProviderId, issueProviderKey),
-    );
 
     const {
       title = null,
@@ -920,7 +988,7 @@ export class IssueService {
     issueType: IssueProviderKey,
     issueProviderId: string,
     issueId: string,
-    opts?: { issueIdCandidates?: string[] },
+    opts?: { issueIdCandidates?: string[]; isAutoImport?: boolean },
   ): Promise<boolean> {
     const idsToCheck = Array.from(
       new Set(
@@ -933,6 +1001,7 @@ export class IssueService {
     let res: Awaited<
       ReturnType<typeof this._taskService.checkForTaskWithIssueEverywhere>
     > | null = null;
+    let matchedIssueId: string | undefined;
     for (const candidateId of idsToCheck) {
       res = await this._taskService.checkForTaskWithIssueEverywhere(
         candidateId,
@@ -940,8 +1009,25 @@ export class IssueService {
         issueProviderId,
       );
       if (res) {
+        matchedIssueId = candidateId;
         break;
       }
+    }
+
+    // Canonicalize an active task after a GitLab project rename/move.
+    if (
+      res?.task &&
+      !res.isFromArchive &&
+      issueType === GITLAB_TYPE &&
+      matchedIssueId !== issueId
+    ) {
+      this._taskService.update(res.task.id, { issueId });
+      res = { ...res, task: { ...res.task, issueId } };
+    }
+
+    // Reconciliation must not restore or move a task when another import won.
+    if (res?.task && opts?.isAutoImport) {
+      return true;
     }
 
     if (res?.isFromArchive) {
@@ -1102,43 +1188,6 @@ export class IssueService {
     issueReduced: IssueDataReduced,
     cfg?: unknown,
   ): IssueTask {
-    const service = this._getService(issueProviderKey);
-    if (!service?.getAddTaskData) {
-      throw new Error('Issue method not available');
-    }
-    const serviceWithCfg = service as IssueServiceInterface & {
-      getAddTaskDataForCfg?: (issueData: IssueDataReduced, cfg: unknown) => IssueTask;
-    };
-    const r =
-      cfg && serviceWithCfg.getAddTaskDataForCfg
-        ? serviceWithCfg.getAddTaskDataForCfg(issueReduced, cfg)
-        : service.getAddTaskData(issueReduced);
-    typia.assert<IssueTask>(r);
-    return r;
+    return getIssueAddTaskData(this._getService(issueProviderKey), issueReduced, cfg);
   }
-
-  private _getIssueIdCandidates(
-    issueProviderKey: IssueProviderKey,
-    issueDataReduced: IssueDataReduced,
-  ): string[] | undefined {
-    if (issueProviderKey !== ICAL_TYPE) {
-      return undefined;
-    }
-    return getCalendarEventIdCandidates(issueDataReduced as ICalIssueReduced);
-  }
-
-  // TODO if we need to refresh data on after add, this is how we would do it
-  // try {
-  //   const freshIssueData = await this.ISSUE_SERVICE_MAP[issueProviderKey]
-  //     .getById$(issueDataReduced.issueData.id, issueProvider.id)
-  //     .toPromise();
-  //   // eslint-disable-next-line @typescript-eslint/no-shadow
-  //   const { title = null, ...additionalFields } =
-  //     this.ISSUE_SERVICE_MAP[issueProviderKey].getAddTaskData(freshIssueData);
-  //   this._taskService.update(taskId, {});
-  // } catch (e) {
-  //   IssueLog.err(e);
-  //   this._taskService.remove(taskId);
-  //   // TODO show error msg
-  // }
 }

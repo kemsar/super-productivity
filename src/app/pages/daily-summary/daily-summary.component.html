@@ -9,6 +9,9 @@
       <span>{{ T.PDS.SUMMARY_FOR | translate: { dayStr: dayStr } }}</span>
     }
   </h1>
+  @if (isForToday) {
+    <task-replan-button scope="finish" />
+  }
   <div
     class="daily-summary-summary"
     [class.is-loading-archive]="!isArchiveLoaded()"

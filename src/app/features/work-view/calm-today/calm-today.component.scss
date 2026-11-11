@@ -1,0 +1,52 @@
+:host {
+  display: block;
+  margin: var(--s3) 0;
+}
+.current-task {
+  padding: var(--s3);
+  border-top: var(--s-quarter) solid var(--c-primary);
+  background: var(--card-bg);
+  border-radius: var(--card-border-radius);
+}
+h2 {
+  margin: var(--s) 0;
+  font-size: var(--font-size-2xl);
+  line-height: var(--line-height-snug);
+  overflow-wrap: anywhere;
+}
+h3 {
+  margin: 0 0 var(--s);
+  font-size: var(--font-size-lg);
+}
+.eyebrow {
+  margin: 0;
+  color: var(--c-primary);
+}
+.muted {
+  color: var(--text-color-muted);
+}
+
+.meeting {
+  margin-bottom: var(--s2);
+  overflow-wrap: anywhere;
+}
+.first-step {
+  margin: var(--s2) 0;
+  span {
+    display: block;
+    color: var(--text-color-muted);
+    font-size: var(--font-size-sm);
+  }
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s);
+}
+.next-tasks,
+.deadlines {
+  display: grid;
+  justify-items: start;
+  gap: var(--s);
+  margin-top: var(--s3);
+}

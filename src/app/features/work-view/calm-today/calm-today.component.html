@@ -1,0 +1,74 @@
+@if (now(); as task) {
+  @if (nextMeeting(); as meeting) {
+    <p class="meeting">
+      {{ T.F.PLANNER.CODEX.CALM.NEXT_MEETING | translate }}: {{ meeting.title }} ·
+      {{ meeting.start | date: 'shortTime' }}
+    </p>
+  }
+  <section
+    class="current-task"
+    [attr.aria-label]="T.F.PLANNER.CODEX.CALM.NOW | translate"
+  >
+    <p class="eyebrow">{{ T.F.PLANNER.CODEX.CALM.NOW | translate }}</p>
+    <h2>{{ task.title }}</h2>
+    @if (task.timeEstimate) {
+      <p class="muted">~{{ task.timeEstimate | msToString }}</p>
+    }
+    @if (firstStep(); as step) {
+      <p class="first-step">
+        <span>{{ T.F.PLANNER.CODEX.CALM.FIRST_STEP | translate }}</span
+        >{{ step.title }}
+      </p>
+    }
+    <div class="actions">
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        (click)="startFocus()"
+      >
+        {{ T.F.PLANNER.CODEX.CALM.START_FOCUS | translate }}
+      </button>
+      <button
+        mat-button
+        type="button"
+        (click)="taskService.setSelectedId(task.id)"
+      >
+        {{ T.F.PLANNER.CODEX.CALM.DETAILS | translate }}
+      </button>
+    </div>
+  </section>
+  @if (next().length) {
+    <section class="next-tasks">
+      <h3>{{ T.F.PLANNER.CODEX.CALM.NEXT | translate }}</h3>
+      @for (nextTask of next(); track nextTask.id) {
+        <button
+          mat-button
+          type="button"
+          (click)="taskService.setSelectedId(nextTask.id)"
+        >
+          {{ nextTask.title }}
+        </button>
+      }
+    </section>
+  }
+  @if (deadlines().length) {
+    <section class="deadlines">
+      <h3>{{ T.F.PLANNER.CODEX.CALM.DEADLINES | translate }}</h3>
+      @for (deadline of deadlines(); track deadline.id) {
+        <button
+          mat-button
+          type="button"
+          (click)="taskService.setSelectedId(deadline.id)"
+        >
+          {{ deadline.title }} ·
+          @if (deadline.deadlineWithTime) {
+            {{ deadline.deadlineWithTime | date: 'short' }}
+          } @else {
+            {{ deadline.deadlineDay | date: 'mediumDate' }}
+          }
+        </button>
+      }
+    </section>
+  }
+}

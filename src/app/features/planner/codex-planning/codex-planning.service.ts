@@ -28,12 +28,14 @@ import { getDeadlineAutoPlanFields } from '../../tasks/util/get-deadline-auto-pl
 import { CodexPlanningPortfolioService } from './codex-planning-portfolio.service';
 import { IssueService } from '../../issue/issue.service';
 import { GitlabIssue } from '../../issue/providers/gitlab/gitlab-issue.model';
+import { getTaskPriority } from '../../tasks/task-priority.const';
 
 const DAY_COUNTS: Record<CodexPlanningHorizon, number> = {
   day: 1,
   week: 7,
   month: 31,
 };
+const MAX_PLANNING_TASKS = 500;
 
 const addDays = (date: Date, count: number): Date => {
   const copy = new Date(date);
@@ -44,12 +46,78 @@ const addDays = (date: Date, count: number): Date => {
 const normalizedTaskTitle = (title: string): string =>
   title.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
 
+const duplicateTaskKey = (task: Task): string | null => {
+  if (task.parentId || task.repeatCfgId) return null;
+  if (task.issueType === 'GITLAB' && task.issueId) {
+    // A fully-qualified GitLab issue id (namespace/project#iid) is globally
+    // stable even when the provider is replaced during a project/group move.
+    // Including issueProviderId here hid exactly the duplicates created by
+    // that migration.
+    return JSON.stringify([task.projectId, 'GITLAB', task.issueId]);
+  }
+  if (!task.issueType) {
+    return JSON.stringify([task.projectId, 'LOCAL', normalizedTaskTitle(task.title)]);
+  }
+  return null;
+};
+
+const comparePreservationValue = (left: Task, right: Task): number => {
+  const richness = (task: Task): number =>
+    [
+      Number(task.timeSpent > 0) * 16,
+      Number(Boolean(task.notes?.trim())) * 8,
+      Number(Boolean(task.subTaskIds?.length)) * 4,
+      Number(typeof task.dueDay === 'string' || typeof task.dueWithTime === 'number') * 2,
+      Number(typeof task.deadlineDay === 'string'),
+    ].reduce((total, value) => total + value, 0);
+  return (
+    richness(right) - richness(left) ||
+    right.timeSpent - left.timeSpent ||
+    (right.subTaskIds?.length ?? 0) - (left.subTaskIds?.length ?? 0) ||
+    Number(left.isDone) - Number(right.isDone) ||
+    left.created - right.created ||
+    left.id.localeCompare(right.id)
+  );
+};
+
+export const buildSafeDuplicateTaskDeletions = (
+  tasks: ReadonlyArray<Task>,
+): CodexPlanningTaskDeletion[] => {
+  const groups = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const key = duplicateTaskKey(task);
+    if (!key) continue;
+    const group = groups.get(key) ?? [];
+    group.push(task);
+    groups.set(key, group);
+  }
+  return [...groups.values()].flatMap((group) => {
+    if (group.length < 2) return [];
+    const [retainedTask, ...duplicates] = [...group].sort(comparePreservationValue);
+    return duplicates.map((task) => ({
+      taskId: task.id,
+      taskTitle: task.title,
+      retainedTaskId: retainedTask.id,
+      retainedTaskTitle: retainedTask.title,
+      reason:
+        task.issueType === 'GITLAB'
+          ? `Both tasks link the same GitLab issue. Keep the copy with the most useful local data.`
+          : `Both top-level tasks have the same normalized title in the same project. Keep the copy with the most useful local data.`,
+      timeSpentMinutes: Math.round(task.timeSpent / 60_000),
+      hasNotes: Boolean(task.notes?.trim()),
+      subTaskCount: task.subTaskIds?.length ?? 0,
+    }));
+  });
+};
+
 const isSafeTaskDeletionPair = (task: Task, retainedTask: Task): boolean => {
   if (
     task.id === retainedTask.id ||
     task.projectId !== retainedTask.projectId ||
     task.parentId ||
-    retainedTask.parentId
+    retainedTask.parentId ||
+    task.repeatCfgId ||
+    retainedTask.repeatCfgId
   ) {
     return false;
   }
@@ -154,10 +222,19 @@ export class CodexPlanningService {
       completed: 0,
       failed: 0,
     };
+    const taskGroups = new Map<string, Task[]>();
+    for (const task of tasks) {
+      const key = `${task.issueProviderId}\u0000${task.issueId}`;
+      const group = taskGroups.get(key) ?? [];
+      group.push(task);
+      taskGroups.set(key, group);
+    }
+    const groups = [...taskGroups.values()];
     let nextIndex = 0;
     const worker = async (): Promise<void> => {
-      while (nextIndex < tasks.length) {
-        const task = tasks[nextIndex++];
+      while (nextIndex < groups.length) {
+        const group = groups[nextIndex++];
+        const task = group[0];
         try {
           const issue = (await this._issueService.getById(
             'GITLAB',
@@ -165,27 +242,29 @@ export class CodexPlanningService {
             task.issueProviderId!,
           )) as GitlabIssue | null;
           if (!issue) {
-            result.failed++;
+            result.failed += group.length;
             continue;
           }
           if (issue.state !== 'closed') {
             continue;
           }
-          this._taskService.update(task.id, {
-            isDone: true,
-            issueState: 'closed',
-            issueLastSyncedValues: {
-              ...(task.issueLastSyncedValues ?? {}),
-              state: 'closed',
-            },
-          });
-          result.completed++;
+          for (const duplicateTask of group) {
+            this._taskService.update(duplicateTask.id, {
+              isDone: true,
+              issueState: 'closed',
+              issueLastSyncedValues: {
+                ...(duplicateTask.issueLastSyncedValues ?? {}),
+                state: 'closed',
+              },
+            });
+            result.completed++;
+          }
         } catch {
-          result.failed++;
+          result.failed += group.length;
         }
       }
     };
-    const workerCount = Math.min(6, tasks.length);
+    const workerCount = Math.min(6, groups.length);
     await Promise.all(Array.from({ length: workerCount }, () => worker()));
     return result;
   }
@@ -211,6 +290,7 @@ export class CodexPlanningService {
         hasNotes: Boolean(task.notes?.trim()),
         dueDay: task.dueDay ?? null,
         dueWithTime: task.dueWithTime ?? null,
+        repeatCfgId: task.repeatCfgId ?? null,
         issueType: task.issueType ?? null,
         issueId: task.issueId ?? null,
         issueProviderId: task.issueProviderId ?? null,
@@ -219,11 +299,18 @@ export class CodexPlanningService {
     };
   }
 
+  async findDuplicateTaskDeletions(): Promise<CodexPlanningTaskDeletion[]> {
+    return buildSafeDuplicateTaskDeletions(
+      await firstValueFrom(this._taskService.allTasks$),
+    );
+  }
+
   async buildRequest(
     horizon: CodexPlanningHorizon,
     additionalInstructions: string,
     includeEmail: boolean,
     mode: CodexPlanningMode = 'planner',
+    prioritizedTaskIds: readonly string[] = [],
   ): Promise<CodexPlanningRequest> {
     const [tasks, projects, issueProviders] = await Promise.all([
       firstValueFrom(this._taskService.allTasks$),
@@ -280,6 +367,7 @@ export class CodexPlanningService {
       }),
     );
 
+    const prioritized = new Set(prioritizedTaskIds);
     return {
       mode,
       horizon,
@@ -293,9 +381,11 @@ export class CodexPlanningService {
           ownership: classifyPlanningTaskOwnership(task, currentGitlabUsernames),
         }))
         .sort(
-          (a, b) => OWNERSHIP_SORT_ORDER[a.ownership] - OWNERSHIP_SORT_ORDER[b.ownership],
+          (a, b) =>
+            Number(prioritized.has(b.task.id)) - Number(prioritized.has(a.task.id)) ||
+            OWNERSHIP_SORT_ORDER[a.ownership] - OWNERSHIP_SORT_ORDER[b.ownership],
         )
-        .slice(0, 500)
+        .slice(0, MAX_PLANNING_TASKS)
         .map(({ task, ownership }) => ({
           id: task.id,
           title: task.title,
@@ -315,6 +405,7 @@ export class CodexPlanningService {
           ownership,
           notes: task.notes ?? '',
           isOnToday: todayTaskIds.has(task.id),
+          priority: getTaskPriority(task.priority),
         })),
       projects: projects.map((project) => ({
         id: project.id,
@@ -322,7 +413,16 @@ export class CodexPlanningService {
         createsGitlabIssue: gitlabIssueCreationProjectIds.has(project.id),
       })),
       days,
-      gitlabPortfolio,
+      gitlabPortfolio:
+        openTasks.length > MAX_PLANNING_TASKS
+          ? {
+              ...gitlabPortfolio,
+              warnings: [
+                ...gitlabPortfolio.warnings,
+                `${openTasks.length - MAX_PLANNING_TASKS} open local tasks were omitted from this bounded planning snapshot.`,
+              ],
+            }
+          : gitlabPortfolio,
     };
   }
 
@@ -510,10 +610,24 @@ export class CodexPlanningService {
   }
 
   async createSuggestedTask(suggestion: CodexPlanningSuggestedTask): Promise<string> {
-    const projects = await firstValueFrom(this._projectService.list$);
+    const [projects, tasks] = await Promise.all([
+      firstValueFrom(this._projectService.list$),
+      firstValueFrom(this._taskService.allTasks$),
+    ]);
     const projectId = suggestion.projectId;
     if (!projectId || !projects.some((project) => project.id === projectId)) {
       throw new Error('Choose a project before creating the task.');
+    }
+    const normalizedTitle = normalizedTaskTitle(suggestion.title);
+    const existingTask = tasks.find(
+      (task) =>
+        !task.isDone &&
+        !task.parentId &&
+        task.projectId === projectId &&
+        normalizedTaskTitle(task.title) === normalizedTitle,
+    );
+    if (existingTask) {
+      throw new Error(`A matching open task already exists: ${existingTask.title}`);
     }
     return this._taskService.add(
       suggestion.title,

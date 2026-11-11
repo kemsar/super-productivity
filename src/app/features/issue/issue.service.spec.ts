@@ -98,6 +98,8 @@ describe('IssueService', () => {
     taskServiceSpy = jasmine.createSpyObj('TaskService', [
       'checkForTaskWithIssueEverywhere',
       'getAllIssueIdsForProviderEverywhere',
+      'getAllTasksEverywhere',
+      'updateEverywhere',
       'getByIdWithSubTaskData$',
       'moveToCurrentWorkContext',
       'add',
@@ -159,6 +161,8 @@ describe('IssueService', () => {
         subTasks: [],
       } as any),
     );
+    taskServiceSpy.getAllTasksEverywhere.and.resolveTo([]);
+    taskServiceSpy.updateEverywhere.and.resolveTo();
 
     // Default mock for projectService
     projectServiceSpy.getByIdOnce$.and.returnValue(of({ title: 'Project 1' } as any));
@@ -356,6 +360,174 @@ describe('IssueService', () => {
 
       // For non-ICAL types, should still call moveToCurrentWorkContext
       expect(taskServiceSpy.moveToCurrentWorkContext).toHaveBeenCalled();
+    });
+  });
+
+  describe('GitLab duplicate protection', () => {
+    const providerId = 'gitlab-provider-1';
+    const currentIssue = {
+      id: 'new-group/odin-relay#42',
+      title: 'Validate Boulder Boomi event streams',
+    };
+
+    beforeEach(() => {
+      issueProviderServiceSpy.getCfgOnce$.and.returnValue(
+        of({
+          sourceMode: 'project',
+          project: 'new-group/odin-relay',
+          defaultProjectId: 'project-1',
+        } as unknown as IssueProvider),
+      );
+      (service.ISSUE_SERVICE_MAP['GITLAB'] as any).getAddTaskData = () => ({
+        title: currentIssue.title,
+      });
+      taskServiceSpy.add.and.returnValue('new-task-id');
+    });
+
+    it('coalesces concurrent adds for the same issue', async () => {
+      taskServiceSpy.checkForTaskWithIssueEverywhere.and.resolveTo(null);
+      taskServiceSpy.getAllIssueIdsForProviderEverywhere.and.resolveTo([]);
+
+      await Promise.all([
+        service.addTaskFromIssue({
+          issueDataReduced: currentIssue as any,
+          issueProviderId: providerId,
+          issueProviderKey: 'GITLAB',
+        }),
+        service.addTaskFromIssue({
+          issueDataReduced: currentIssue as any,
+          issueProviderId: providerId,
+          issueProviderKey: 'GITLAB',
+        }),
+      ]);
+
+      expect(taskServiceSpy.add).toHaveBeenCalledTimes(1);
+      expect(taskServiceSpy.checkForTaskWithIssueEverywhere).toHaveBeenCalledTimes(1);
+    });
+
+    it('coalesces concurrent old and new paths after a project move', async () => {
+      taskServiceSpy.checkForTaskWithIssueEverywhere.and.resolveTo(null);
+      taskServiceSpy.getAllIssueIdsForProviderEverywhere.and.resolveTo([]);
+
+      await Promise.all([
+        service.addTaskFromIssue({
+          issueDataReduced: {
+            ...currentIssue,
+            id: 'old-group/odin-relay#42',
+          } as any,
+          issueProviderId: providerId,
+          issueProviderKey: 'GITLAB',
+        }),
+        service.addTaskFromIssue({
+          issueDataReduced: currentIssue as any,
+          issueProviderId: providerId,
+          issueProviderKey: 'GITLAB',
+        }),
+      ]);
+
+      expect(taskServiceSpy.add).toHaveBeenCalledTimes(1);
+    });
+
+    it('recognizes and canonicalizes a task linked before a project move', async () => {
+      const existingTask = createMockTask({
+        id: 'existing-relay-task',
+        issueId: 'old-group/odin-relay#42',
+        issueProviderId: providerId,
+        issueType: 'GITLAB',
+      });
+      taskServiceSpy.getAllIssueIdsForProviderEverywhere.and.resolveTo([
+        'old-group/odin-relay#42',
+      ]);
+      taskServiceSpy.checkForTaskWithIssueEverywhere.and.callFake(async (issueId) =>
+        issueId === 'old-group/odin-relay#42'
+          ? { task: existingTask, subTasks: null, isFromArchive: false }
+          : null,
+      );
+
+      const result = await service.addTaskFromIssue({
+        issueDataReduced: currentIssue as any,
+        issueProviderId: providerId,
+        issueProviderKey: 'GITLAB',
+        isAutoImport: true,
+      });
+
+      expect(result).toBeUndefined();
+      expect(taskServiceSpy.update).toHaveBeenCalledWith(existingTask.id, {
+        issueId: currentIssue.id,
+      });
+      expect(taskServiceSpy.add).not.toHaveBeenCalled();
+      expect(taskServiceSpy.moveToCurrentWorkContext).not.toHaveBeenCalled();
+      expect(snackServiceSpy.open).not.toHaveBeenCalled();
+    });
+
+    it('adopts a mapped legacy-provider task instead of importing a group-provider duplicate', async () => {
+      const existingTask = createMockTask({
+        id: 'existing-relay-task',
+        projectId: 'project-1',
+        issueId: currentIssue.id,
+        issueProviderId: 'legacy-project-provider',
+        issueType: 'GITLAB',
+      });
+      issueProviderServiceSpy.getCfgOnce$.and.returnValue(
+        of({
+          sourceMode: 'group',
+          group: 'new-group',
+          defaultProjectId: 'project-1',
+          treeImportMapping: {
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'new-group/odin-relay': {
+              spProjectId: 'project-1',
+              gitlabProjectId: 42,
+            },
+          },
+        } as unknown as IssueProvider),
+      );
+      taskServiceSpy.getAllTasksEverywhere.and.resolveTo([existingTask]);
+
+      const result = await service.addTaskFromIssue({
+        issueDataReduced: currentIssue as any,
+        issueProviderId: providerId,
+        issueProviderKey: 'GITLAB',
+        isAutoImport: true,
+      });
+
+      expect(result).toBeUndefined();
+      expect(taskServiceSpy.updateEverywhere).toHaveBeenCalledOnceWith(existingTask.id, {
+        issueProviderId: providerId,
+        issueId: currentIssue.id,
+      });
+      expect(taskServiceSpy.add).not.toHaveBeenCalled();
+      expect(taskServiceSpy.checkForTaskWithIssueEverywhere).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('checkAndImportNewIssuesToBacklogForProject - duplicate protection', () => {
+    it('normalizes ids and deduplicates the provider response before importing', async () => {
+      const provider = service.ISSUE_SERVICE_MAP['JIRA'] as any;
+      provider.getNewIssuesToAddToBacklog = async () => [
+        { id: 42, title: 'Already linked' },
+        { id: 'new-1', title: 'New issue' },
+        { id: 'new-1', title: 'New issue repeated' },
+      ];
+      provider.getAddTaskData = (issue: { title: string }) => ({
+        title: issue.title,
+      });
+      taskServiceSpy.getAllIssueIdsForProviderEverywhere.and.resolveTo(['42']);
+      const addSpy = spyOn(service, 'addTaskFromIssue').and.resolveTo('new-task-id');
+
+      await service.checkAndImportNewIssuesToBacklogForProject(
+        'JIRA',
+        'jira-provider-1',
+        true,
+      );
+
+      expect(addSpy).toHaveBeenCalledTimes(1);
+      expect(addSpy).toHaveBeenCalledWith(
+        jasmine.objectContaining({
+          issueDataReduced: jasmine.objectContaining({ id: 'new-1' }),
+          isAutoImport: true,
+        }),
+      );
     });
   });
 

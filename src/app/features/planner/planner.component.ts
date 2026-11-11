@@ -17,7 +17,7 @@ import { MatIcon } from '@angular/material/icon';
 import { TranslatePipe } from '@ngx-translate/core';
 import { MatDialog } from '@angular/material/dialog';
 import { IS_ELECTRON } from '../../app.constants';
-import { DialogCodexPlanningComponent } from './codex-planning/dialog-codex-planning.component';
+import type { DialogCodexPlanningComponent } from './codex-planning/dialog-codex-planning.component';
 
 @Component({
   selector: 'planner',
@@ -87,7 +87,9 @@ export class PlannerComponent {
       });
   }
 
-  openCodexPlanning(): void {
+  async openCodexPlanning(): Promise<void> {
+    const { DialogCodexPlanningComponent } =
+      await import('./codex-planning/dialog-codex-planning.component');
     this._matDialog.open<DialogCodexPlanningComponent, undefined, number>(
       DialogCodexPlanningComponent,
       {

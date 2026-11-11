@@ -3,6 +3,7 @@ import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createInterface, Interface as ReadLineInterface } from 'node:readline';
 import {
+  CodexAccountUsage,
   CodexPlanningFeedbackRequest,
   CodexChatLocalContext,
   CodexChatRequest,
@@ -13,13 +14,15 @@ import {
   CodexPlanningRecommendation,
   CodexPlanningRequest,
   CodexPlanningStatus,
-  CodexPlanningTaskOwnership,
   CodexPlanningTaskUpdate,
   CodexPlanningTurnResult,
 } from './shared-with-frontend/codex-planning.model';
+import { sanitizeCodexAccountUsage } from './codex-rate-limits.util';
+import { restrictCodexReplanProposal } from './codex-replan.util';
 import {
   buildCodexChatPrompt,
   buildCodexChatResponseSchema,
+  codexPlanningModelFallbacks,
   buildCodexTurnOverrides,
   buildGeneralChatPrompt,
   buildCodexPlanningInput,
@@ -30,6 +33,7 @@ import {
   McpServerCapability,
   sanitizeCodexChatLocalContext,
   sanitizeCodexChatOptions,
+  unavailableCodexModelFromError,
   validateCodexChatSettings,
 } from './codex-chat.util';
 import {
@@ -40,13 +44,21 @@ import {
 } from './codex-capabilities.util';
 import {
   buildCodexPlanningFeedbackPrompt,
-  buildCodexPlanningProposalPrompt,
   buildCodexPlanningProposalSchema,
   buildCodexPlanningResearchPrompt,
 } from './codex-planning-prompt.util';
 import { addPlanningDays, getPlanningDayCount } from './codex-planning-date.util';
 import { getCodexExecutableCandidates } from './codex-planning-runtime.util';
 import { validateCodexTaskDeletions } from './codex-task-deletion.util';
+import {
+  validateCodexPlanningRequest,
+  validateCodexPlanningFeedbackRequest,
+} from './codex-planning-request.util';
+export {
+  validateCodexPlanningRequest,
+  validateCodexPlanningFeedbackRequest,
+} from './codex-planning-request.util';
+import { planningServerResponse } from './codex-server-request.util';
 
 interface JsonRpcResponse {
   id: number;
@@ -59,6 +71,8 @@ interface JsonRpcNotification {
   params?: unknown;
 }
 
+export type CodexNotificationListener = (notification: JsonRpcNotification) => void;
+
 interface PendingRequest {
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
@@ -68,6 +82,7 @@ interface PendingRequest {
 interface NotificationWaiter {
   method: string;
   predicate: (params: unknown) => boolean;
+  activityPredicate?: (notification: JsonRpcNotification) => boolean;
   resolve: (params: unknown) => void;
   reject: (error: Error) => void;
   timeout: ReturnType<typeof setTimeout>;
@@ -85,15 +100,9 @@ interface PlanningSession {
 const REQUEST_TIMEOUT_MS = 30_000;
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 const PLAN_TIMEOUT_MS = 5 * 60_000;
-const MAX_TASKS = 500;
-const MAX_DAYS = 31;
-const MAX_INSTRUCTIONS_LENGTH = 2_000;
-const MAX_FEEDBACK_LENGTH = 2_000;
+export const CHAT_TURN_TIMEOUT_MS = 8 * 60_000;
 const MAX_CHAT_MESSAGE_LENGTH = 10_000;
-const MAX_PORTFOLIO_ITEMS = 500;
-const MAX_EPICS = 100;
 const SCHEDULABLE_OWNERSHIP = new Set(['local', 'mine', 'unassigned']);
-const TASK_OWNERSHIP = new Set(['local', 'mine', 'unassigned', 'other', 'unknown']);
 const OUTLOOK_EMAIL_APP_ID = 'connector_4aaab2856305417b993eca9a216aaf6e';
 const OUTLOOK_CALENDAR_APP_ID = 'connector_e6a7394682e24467ac68c60696f275a4';
 
@@ -102,244 +111,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const text = (value: unknown, maxLength: number): string =>
   typeof value === 'string' ? value.slice(0, maxLength) : '';
-
-const sanitizeGitlabPortfolio = (
-  value: CodexPlanningRequest['gitlabPortfolio'] | undefined,
-): CodexPlanningRequest['gitlabPortfolio'] => {
-  const portfolio: Record<string, unknown> = isRecord(value) ? value : {};
-  const workItems = Array.isArray(portfolio.workItems)
-    ? portfolio.workItems
-        .filter(isRecord)
-        .slice(0, MAX_PORTFOLIO_ITEMS)
-        .map((item) => ({
-          ref: text(item.ref, 300),
-          title: text(item.title, 500),
-          description: text(item.description, 2_000),
-          projectPath: text(item.projectPath, 500),
-          url: text(item.url, 2_000),
-          workItemType: text(item.workItemType, 100) || 'Issue',
-          state: text(item.state, 100),
-          status: item.status === null ? null : text(item.status, 100),
-          labels: Array.isArray(item.labels)
-            ? item.labels
-                .map((label) => text(label, 200))
-                .filter(Boolean)
-                .slice(0, 100)
-            : [],
-          milestone: isRecord(item.milestone)
-            ? {
-                title: text(item.milestone.title, 300),
-                description: text(item.milestone.description, 1_000),
-                startDay:
-                  item.milestone.startDay === null
-                    ? null
-                    : text(item.milestone.startDay, 10),
-                dueDay:
-                  item.milestone.dueDay === null ? null : text(item.milestone.dueDay, 10),
-                state: text(item.milestone.state, 100),
-              }
-            : null,
-          createdAt: text(item.createdAt, 100),
-          updatedAt: text(item.updatedAt, 100),
-          lastActivityAt: text(item.lastActivityAt, 100),
-          dueDay: item.dueDay === null ? null : text(item.dueDay, 10),
-          weight: Number.isFinite(item.weight) ? Number(item.weight) : null,
-          timeEstimateMinutes: Number.isFinite(item.timeEstimateMinutes)
-            ? Math.max(0, Math.round(Number(item.timeEstimateMinutes)))
-            : 0,
-          timeSpentMinutes: Number.isFinite(item.timeSpentMinutes)
-            ? Math.max(0, Math.round(Number(item.timeSpentMinutes)))
-            : 0,
-          assigneeUsernames: Array.isArray(item.assigneeUsernames)
-            ? item.assigneeUsernames
-                .map((username) => text(username, 200))
-                .filter(Boolean)
-                .slice(0, 100)
-            : [],
-          ownership: TASK_OWNERSHIP.has(String(item.ownership))
-            ? (item.ownership as CodexPlanningTaskOwnership)
-            : 'unknown',
-          importedTaskId:
-            item.importedTaskId === null ? null : text(item.importedTaskId, 200),
-          relationships: Array.isArray(item.relationships)
-            ? item.relationships
-                .filter(isRecord)
-                .slice(0, 50)
-                .map((relationship) => ({
-                  targetRef: text(relationship.targetRef, 300),
-                  targetTitle: text(relationship.targetTitle, 500),
-                  type: ['relates_to', 'blocks', 'is_blocked_by'].includes(
-                    String(relationship.type),
-                  )
-                    ? (relationship.type as 'relates_to' | 'blocks' | 'is_blocked_by')
-                    : 'relates_to',
-                  state: text(relationship.state, 100),
-                }))
-            : [],
-        }))
-        .filter((item) => item.ref && item.title)
-    : [];
-  const epics = Array.isArray(portfolio.epics)
-    ? portfolio.epics
-        .filter(isRecord)
-        .slice(0, MAX_EPICS)
-        .map((epic) => ({
-          ref: text(epic.ref, 300),
-          title: text(epic.title, 500),
-          description: text(epic.description, 2_000),
-          url: text(epic.url, 2_000),
-          state: text(epic.state, 100),
-          labels: Array.isArray(epic.labels)
-            ? epic.labels
-                .map((label) => text(label, 200))
-                .filter(Boolean)
-                .slice(0, 100)
-            : [],
-          startDay: epic.startDay === null ? null : text(epic.startDay, 10),
-          dueDay: epic.dueDay === null ? null : text(epic.dueDay, 10),
-          createdAt: text(epic.createdAt, 100),
-          updatedAt: text(epic.updatedAt, 100),
-        }))
-        .filter((epic) => epic.ref && epic.title)
-    : [];
-  return {
-    refreshedAt: text(portfolio.refreshedAt, 100),
-    workItems,
-    epics,
-    warnings: Array.isArray(portfolio.warnings)
-      ? portfolio.warnings
-          .map((warning) => text(warning, 600))
-          .filter(Boolean)
-          .slice(0, 50)
-      : [],
-  };
-};
-
-export const validateCodexPlanningRequest = (value: unknown): CodexPlanningRequest => {
-  if (!isRecord(value)) {
-    throw new Error('Invalid planning request');
-  }
-  if (!['day', 'week', 'month'].includes(String(value.horizon))) {
-    throw new Error('Invalid planning horizon');
-  }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value.today))) {
-    throw new Error('Invalid planning date');
-  }
-  if (!Array.isArray(value.tasks) || value.tasks.length > MAX_TASKS) {
-    throw new Error(`A plan can include at most ${MAX_TASKS} tasks`);
-  }
-  if (!Array.isArray(value.projects) || value.projects.length > MAX_TASKS) {
-    throw new Error(`A plan can include at most ${MAX_TASKS} projects`);
-  }
-  if (!Array.isArray(value.days) || value.days.length > MAX_DAYS) {
-    throw new Error(`A plan can include at most ${MAX_DAYS} days`);
-  }
-  if (
-    typeof value.additionalInstructions !== 'string' ||
-    value.additionalInstructions.length > MAX_INSTRUCTIONS_LENGTH
-  ) {
-    throw new Error('Additional instructions are too long');
-  }
-
-  const request = value as unknown as CodexPlanningRequest;
-  if (request.tasks.some((task) => !isRecord(task))) {
-    throw new Error('Invalid planning task');
-  }
-  if (request.projects.some((project) => !isRecord(project))) {
-    throw new Error('Invalid planning project');
-  }
-  if (request.days.some((day) => !isRecord(day))) {
-    throw new Error('Invalid planning day');
-  }
-  const tasks = request.tasks.map((task) => ({
-    id: text(task.id, 200),
-    title: text(task.title, 500),
-    projectTitle: task.projectTitle === null ? null : text(task.projectTitle, 300),
-    timeEstimateMinutes: Number.isFinite(task.timeEstimateMinutes)
-      ? Math.max(0, Math.round(task.timeEstimateMinutes))
-      : 0,
-    timeSpentMinutes: Number.isFinite(task.timeSpentMinutes)
-      ? Math.max(0, Math.round(task.timeSpentMinutes))
-      : 0,
-    dueDay: task.dueDay === null ? null : text(task.dueDay, 10),
-    dueWithTime: Number.isFinite(task.dueWithTime) ? task.dueWithTime : null,
-    deadlineDay: task.deadlineDay === null ? null : text(task.deadlineDay, 10),
-    deadlineWithTime: Number.isFinite(task.deadlineWithTime)
-      ? task.deadlineWithTime
-      : null,
-    issueType: task.issueType === null ? null : text(task.issueType, 50),
-    issueId: task.issueId === null ? null : text(task.issueId, 200),
-    issueState: task.issueState === null ? null : text(task.issueState, 100),
-    issueStatus: task.issueStatus === null ? null : text(task.issueStatus, 100),
-    issuePoints: Number.isFinite(task.issuePoints) ? task.issuePoints : null,
-    assigneeUsernames: Array.isArray(task.assigneeUsernames)
-      ? task.assigneeUsernames.map((username) => text(username, 200)).filter(Boolean)
-      : [],
-    ownership: TASK_OWNERSHIP.has(task.ownership) ? task.ownership : 'unknown',
-    notes: text(task.notes, 5_000),
-    isOnToday: task.isOnToday === true,
-  }));
-  if (tasks.some((task) => !task.id || !task.title)) {
-    throw new Error('Every planning task needs an id and title');
-  }
-
-  return {
-    mode: request.mode === 'today' ? 'today' : 'planner',
-    horizon: request.horizon,
-    today: request.today,
-    timeZone: text(request.timeZone, 100),
-    additionalInstructions: request.additionalInstructions,
-    includeEmail: request.includeEmail === true,
-    tasks,
-    projects: request.projects
-      .map((project) => ({
-        id: text(project.id, 200),
-        title: text(project.title, 300),
-        createsGitlabIssue: project.createsGitlabIssue === true,
-      }))
-      .filter((project) => project.id && project.title),
-    days: request.days.map((day) => ({
-      date: text(day.date, 10),
-      availableMinutes: Number.isFinite(day.availableMinutes)
-        ? Math.max(0, Math.round(day.availableMinutes as number))
-        : null,
-      plannedMinutes: Number.isFinite(day.plannedMinutes)
-        ? Math.max(0, Math.round(day.plannedMinutes))
-        : 0,
-      scheduledItems: Array.isArray(day.scheduledItems)
-        ? day.scheduledItems.slice(0, 100).map((item) => ({
-            title: text(item.title, 300),
-            start: Number.isFinite(item.start) ? item.start : 0,
-            end: Number.isFinite(item.end) ? item.end : 0,
-            source: ['task', 'calendar', 'repeat'].includes(item.source)
-              ? item.source
-              : 'task',
-          }))
-        : [],
-    })),
-    gitlabPortfolio: sanitizeGitlabPortfolio(request.gitlabPortfolio),
-  };
-};
-
-export const validateCodexPlanningFeedbackRequest = (
-  value: unknown,
-): CodexPlanningFeedbackRequest => {
-  if (!isRecord(value)) {
-    throw new Error('Invalid planning feedback');
-  }
-  const sessionId = text(value.sessionId, 200);
-  if (!sessionId) {
-    throw new Error('Invalid planning session');
-  }
-  if (typeof value.feedback !== 'string' || value.feedback.length > MAX_FEEDBACK_LENGTH) {
-    throw new Error('Planning feedback is too long');
-  }
-  const feedback = value.feedback.trim();
-  if (!feedback) {
-    throw new Error('Enter feedback before updating the plan');
-  }
-  return { sessionId, feedback };
-};
 
 export const validateCodexPlanningProposal = (
   value: unknown,
@@ -537,6 +308,7 @@ class CodexPlanningService {
   private _starting: Promise<void> | null = null;
   private _activeTurn: { threadId: string; turnId: string } | null = null;
   private _isTurnActive = false;
+  private _activeReplanId: string | null = null;
   private _cancelRequested = false;
   private _planningSession: PlanningSession | null = null;
   private _chatThreadId: string | null = null;
@@ -544,6 +316,9 @@ class CodexPlanningService {
   private _chatOptions: CodexChatOptions | null = null;
   private _installedAppsCache: ConnectedApp[] | null = null;
   private _mcpServersCache: McpServerCapability[] | null = null;
+  private _chatNotificationListener: CodexNotificationListener | null = null;
+  private _compatiblePlanningModel: { id: string; effort: string | null } | null = null;
+  private _hiveStartup = new Map<string, boolean>();
   private readonly _capabilityRequest: CodexCapabilityRequest = (method, params) =>
     this._request(method, params);
 
@@ -602,6 +377,17 @@ class CodexPlanningService {
     return this._chatOptions;
   }
 
+  async getAccountUsage(): Promise<CodexAccountUsage | null> {
+    try {
+      await this._ensureStarted();
+      return sanitizeCodexAccountUsage(
+        await this._request('account/rateLimits/read', {}),
+      );
+    } catch {
+      return null;
+    }
+  }
+
   async login(): Promise<CodexPlanningLoginResult> {
     try {
       await this._ensureStarted();
@@ -644,16 +430,23 @@ class CodexPlanningService {
     }
   }
 
-  async createPlan(rawRequest: CodexPlanningRequest): Promise<CodexPlanningTurnResult> {
+  async createPlan(
+    rawRequest: CodexPlanningRequest,
+    notificationListener?: CodexNotificationListener,
+  ): Promise<CodexPlanningTurnResult> {
     if (this._isTurnActive) {
       throw new Error('Codex is already working on another request.');
     }
     this._isTurnActive = true;
+    this._activeReplanId = rawRequest?.replan?.requestId ?? null;
     this._cancelRequested = false;
+    this._chatNotificationListener = notificationListener ?? null;
     try {
       return await this._createPlan(rawRequest);
     } finally {
+      this._chatNotificationListener = null;
       this._isTurnActive = false;
+      this._activeReplanId = null;
       this._activeTurn = null;
     }
   }
@@ -663,11 +456,11 @@ class CodexPlanningService {
   ): Promise<CodexPlanningTurnResult> {
     const request = validateCodexPlanningRequest(rawRequest);
     await this._ensureStarted();
-    const status = await this.getStatus();
-    if (!status.signedIn) {
+    const accountResult = await this._request('account/read', { refreshToken: false });
+    if (!isRecord(accountResult) || !isRecord(accountResult.account)) {
       throw new Error('Sign in with ChatGPT before creating a plan.');
     }
-    await this._endCurrentSession();
+    if (!request.replan) await this._endCurrentSession();
 
     const threadResult = await this._request('thread/start', {
       cwd: app.getPath('temp'),
@@ -686,33 +479,42 @@ class CodexPlanningService {
       throw new Error('Codex did not create a planning session.');
     }
     try {
-      const installedApps = await getInstalledApps(this._capabilityRequest, threadId);
-      const calendarApp = findConnectedApp(installedApps, OUTLOOK_CALENDAR_APP_ID);
-      const hiveMemoryAvailable = await getHiveMemoryAvailability(
-        this._capabilityRequest,
-        threadId,
-      ).catch(() => false);
+      const [installedApps] = await Promise.all([
+        getInstalledApps(this._capabilityRequest, threadId),
+        this._waitForHiveMemory(threadId),
+      ]);
+      const hiveMemoryAvailable = true;
+      const calendarApp =
+        findConnectedApp(installedApps, OUTLOOK_CALENDAR_APP_ID) ??
+        findConnectedAppByName(installedApps, /outlook.*calendar|calendar.*outlook/i);
       const connectedApps = calendarApp ? [calendarApp] : [];
       if (request.includeEmail) {
-        const emailApp = findConnectedApp(installedApps, OUTLOOK_EMAIL_APP_ID);
+        const emailApp =
+          findConnectedApp(installedApps, OUTLOOK_EMAIL_APP_ID) ??
+          findConnectedAppByName(
+            installedApps,
+            /outlook.*(email|mail)|(email|mail).*outlook/i,
+          );
         if (!emailApp) {
           throw new Error('The Outlook Email connector is not available in Codex.');
         }
         connectedApps.push(emailApp);
       }
-      const analysis = await this._runTurn(
+      const proposal = await this._runPlanningProposalTurn(
         threadId,
-        buildCodexPlanningInput(
-          buildCodexPlanningResearchPrompt(
-            request,
-            calendarApp !== null,
-            hiveMemoryAvailable,
-          ),
-          connectedApps,
+        request,
+        buildCodexPlanningResearchPrompt(
+          request,
+          calendarApp !== null,
+          hiveMemoryAvailable,
         ),
+        connectedApps,
       );
-      const proposal = await this._runPlanningProposalTurn(threadId, request, analysis);
       const sessionId = randomUUID();
+      if (request.replan) {
+        await this._unsubscribe(threadId);
+        return { sessionId: '', proposal };
+      }
       this._planningSession = {
         id: sessionId,
         threadId,
@@ -730,6 +532,7 @@ class CodexPlanningService {
 
   async refinePlan(
     rawRequest: CodexPlanningFeedbackRequest,
+    notificationListener?: CodexNotificationListener,
   ): Promise<CodexPlanningTurnResult> {
     if (this._isTurnActive) {
       throw new Error('Codex is already working on another request.');
@@ -741,26 +544,22 @@ class CodexPlanningService {
     }
     this._isTurnActive = true;
     this._cancelRequested = false;
+    this._chatNotificationListener = notificationListener ?? null;
     try {
-      const analysis = await this._runTurn(
-        session.threadId,
-        buildCodexPlanningInput(
-          buildCodexPlanningFeedbackPrompt(
-            request.feedback,
-            session.request,
-            session.calendarAvailable,
-            session.hiveMemoryAvailable,
-          ),
-          session.connectedApps,
-        ),
-      );
       const proposal = await this._runPlanningProposalTurn(
         session.threadId,
         session.request,
-        analysis,
+        buildCodexPlanningFeedbackPrompt(
+          request.feedback,
+          session.request,
+          session.calendarAvailable,
+          session.hiveMemoryAvailable,
+        ),
+        session.connectedApps,
       );
       return { sessionId: session.id, proposal };
     } finally {
+      this._chatNotificationListener = null;
       this._isTurnActive = false;
       this._activeTurn = null;
     }
@@ -778,18 +577,27 @@ class CodexPlanningService {
   private async _runPlanningProposalTurn(
     threadId: string,
     request: CodexPlanningRequest,
-    analysis: string,
+    prompt: string,
+    connectedApps: ConnectedApp[],
   ): Promise<CodexPlanningProposal> {
     const responseText = await this._runTurn(
       threadId,
-      buildCodexPlanningInput(buildCodexPlanningProposalPrompt(), []),
+      buildCodexPlanningInput(prompt, connectedApps),
       buildCodexPlanningProposalSchema(),
     );
-    const proposal = validateCodexPlanningProposal(JSON.parse(responseText), request);
-    return { ...proposal, summary: analysis };
+    const response = JSON.parse(responseText);
+    const proposal = validateCodexPlanningProposal(response, request);
+    const result = {
+      ...proposal,
+      summary: isRecord(response) ? text(response.summary, 40_000) : proposal.summary,
+    };
+    return request.replan ? restrictCodexReplanProposal(result, request.replan) : result;
   }
 
-  async sendChatMessage(rawRequest: CodexChatRequest): Promise<CodexChatTurnResult> {
+  async sendChatMessage(
+    rawRequest: CodexChatRequest,
+    notificationListener?: CodexNotificationListener,
+  ): Promise<CodexChatTurnResult> {
     if (this._isTurnActive) {
       throw new Error('Codex is already working on another request.');
     }
@@ -799,6 +607,7 @@ class CodexPlanningService {
     }
     this._isTurnActive = true;
     this._cancelRequested = false;
+    this._chatNotificationListener = notificationListener ?? null;
     try {
       await this._ensureStarted();
       const accountResult = await this._request('account/read', { refreshToken: false });
@@ -827,6 +636,7 @@ class CodexPlanningService {
           ),
           undefined,
           turnOverrides,
+          CHAT_TURN_TIMEOUT_MS,
         );
         this._chatLocalContextSignature = localContextSignature;
         return { message: responseText, proposal: emptyCodexChatProposal() };
@@ -869,11 +679,13 @@ class CodexPlanningService {
             hiveMemoryAvailable,
             connectedApps.map((connectedApp) => connectedApp.name),
             mcpServers.map((server) => server.name),
+            rawRequest.workflow,
           ),
           connectedApps,
         ),
         buildCodexChatResponseSchema(buildCodexPlanningProposalSchema()),
         turnOverrides,
+        CHAT_TURN_TIMEOUT_MS,
       );
       const response = JSON.parse(responseText);
       if (!isRecord(response)) {
@@ -890,6 +702,7 @@ class CodexPlanningService {
         proposal,
       };
     } finally {
+      this._chatNotificationListener = null;
       this._isTurnActive = false;
       this._activeTurn = null;
     }
@@ -931,7 +744,88 @@ class CodexPlanningService {
     input: Record<string, unknown>[],
     outputSchema?: Record<string, unknown>,
     overrides: ReturnType<typeof buildCodexTurnOverrides> = {},
+    timeoutMs: number = PLAN_TIMEOUT_MS,
   ): Promise<string> {
+    const isPlanningTurn = Object.keys(overrides).length === 0;
+    const initialOverrides =
+      isPlanningTurn && this._compatiblePlanningModel
+        ? {
+            model: this._compatiblePlanningModel.id,
+            ...(this._compatiblePlanningModel.effort
+              ? { effort: this._compatiblePlanningModel.effort }
+              : {}),
+          }
+        : overrides;
+    try {
+      return await this._runTurnOnce(
+        threadId,
+        input,
+        outputSchema,
+        initialOverrides,
+        timeoutMs,
+      );
+    } catch (error) {
+      if (!isPlanningTurn || unavailableCodexModelFromError(error) === null) {
+        throw error;
+      }
+      const excludedModels = new Set<string>();
+      const failedModel = unavailableCodexModelFromError(error);
+      if (failedModel) {
+        excludedModels.add(failedModel);
+      }
+      if (initialOverrides.model) {
+        excludedModels.add(initialOverrides.model);
+      }
+      let lastError = error;
+      for (const model of codexPlanningModelFallbacks(
+        await this.getChatOptions(),
+        excludedModels,
+      )) {
+        try {
+          const result = await this._runTurnOnce(
+            threadId,
+            input,
+            outputSchema,
+            {
+              model: model.id,
+              ...(model.defaultReasoningEffort
+                ? { effort: model.defaultReasoningEffort }
+                : {}),
+            },
+            timeoutMs,
+          );
+          this._compatiblePlanningModel = {
+            id: model.id,
+            effort: model.defaultReasoningEffort || null,
+          };
+          return result;
+        } catch (fallbackError) {
+          if (unavailableCodexModelFromError(fallbackError) === null) {
+            throw fallbackError;
+          }
+          excludedModels.add(model.id);
+          lastError = fallbackError;
+        }
+      }
+      throw new Error(
+        `No Codex planning model in the current catalog is available to this ChatGPT account. ${lastError instanceof Error ? lastError.message : ''}`.trim(),
+      );
+    }
+  }
+
+  private async _runTurnOnce(
+    threadId: string,
+    input: Record<string, unknown>[],
+    outputSchema: Record<string, unknown> | undefined,
+    overrides: ReturnType<typeof buildCodexTurnOverrides>,
+    timeoutMs: number,
+  ): Promise<string> {
+    const startedAt = Date.now();
+    console.info('[codex] turn starting', {
+      model: overrides.model ?? 'configured',
+      inputChars: JSON.stringify(input).length,
+      structured: !!outputSchema,
+    });
     const turnResult = await this._request('turn/start', {
       threadId,
       input,
@@ -950,7 +844,7 @@ class CodexPlanningService {
       await this.cancel();
     }
     try {
-      const completed = await this._waitForTurn(turnId);
+      const completed = await this._waitForTurn(turnId, timeoutMs);
       if (!isRecord(completed) || completed.status !== 'completed') {
         const completedError = isRecord(completed) ? completed.error : null;
         const turnError = isRecord(completedError)
@@ -966,13 +860,25 @@ class CodexPlanningService {
         throw new Error('Codex completed without a response.');
       }
       return text(agentMessage.text, 100_000);
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message === 'Codex timed out waiting for turn/completed.'
+      ) {
+        await this._request('turn/interrupt', { threadId, turnId }).catch(
+          () => undefined,
+        );
+      }
+      throw error;
     } finally {
+      console.info('[codex] turn finished', { durationMs: Date.now() - startedAt });
       this._completedTurns.delete(turnId);
       this._activeTurn = null;
     }
   }
 
-  async cancel(): Promise<void> {
+  async cancel(replanRequestId?: string): Promise<void> {
+    if (replanRequestId !== undefined && replanRequestId !== this._activeReplanId) return;
     this._cancelRequested = this._isTurnActive;
     const active = this._activeTurn;
     if (!active) {
@@ -1017,10 +923,19 @@ class CodexPlanningService {
   }
 
   private async _startExecutable(executable: string): Promise<void> {
-    const child = spawn(executable, ['app-server', '--stdio'], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: process.env,
+    console.info('[codex] app-server starting', {
+      runtime: executable.includes('/ChatGPT.app/')
+        ? 'ChatGPT bundled'
+        : 'configured or CLI',
     });
+    const child = spawn(
+      executable,
+      ['app-server', '--stdio', '-c', 'mcp_servers.hive-memory.required=true'],
+      {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: process.env,
+      },
+    );
     this._child = child;
     child.stderr.resume();
     child.once('error', (error) => this._reset(error));
@@ -1077,6 +992,14 @@ class CodexPlanningService {
     if (!isRecord(message)) {
       return;
     }
+    if (
+      typeof message.method === 'string' &&
+      (typeof message.id === 'number' || typeof message.id === 'string')
+    ) {
+      console.info('[codex] server request resolved', { method: message.method });
+      this._send(planningServerResponse(message.id, message.method));
+      return;
+    }
     if (typeof message.id === 'number' && ('result' in message || 'error' in message)) {
       const response = message as unknown as JsonRpcResponse;
       const pending = this._pending.get(response.id);
@@ -1098,6 +1021,19 @@ class CodexPlanningService {
   }
 
   private _handleNotification(notification: JsonRpcNotification): void {
+    this._chatNotificationListener?.(notification);
+    if (
+      notification.method === 'mcpServer/startupStatus/updated' &&
+      isRecord(notification.params) &&
+      notification.params.name === 'hive-memory' &&
+      typeof notification.params.threadId === 'string' &&
+      ['ready', 'failed', 'cancelled'].includes(String(notification.params.status))
+    ) {
+      this._hiveStartup.set(
+        notification.params.threadId,
+        notification.params.status === 'ready',
+      );
+    }
     if (
       notification.method === 'turn/completed' &&
       isRecord(notification.params) &&
@@ -1109,6 +1045,9 @@ class CodexPlanningService {
       }
     }
     for (const waiter of [...this._notificationWaiters]) {
+      if (waiter.activityPredicate?.(notification)) {
+        waiter.timeout.refresh();
+      }
       if (
         waiter.method === notification.method &&
         waiter.predicate(notification.params)
@@ -1120,15 +1059,35 @@ class CodexPlanningService {
     }
   }
 
+  private async _waitForHiveMemory(threadId: string): Promise<void> {
+    if (!this._hiveStartup.has(threadId)) {
+      await this._waitForNotification(
+        'mcpServer/startupStatus/updated',
+        (params) =>
+          isRecord(params) &&
+          params.threadId === threadId &&
+          params.name === 'hive-memory' &&
+          ['ready', 'failed', 'cancelled'].includes(String(params.status)),
+        REQUEST_TIMEOUT_MS,
+      );
+    }
+    if (!this._hiveStartup.get(threadId))
+      throw new Error(
+        'Hive Memory could not start. Check its MCP configuration before planning.',
+      );
+  }
+
   private _waitForNotification(
     method: string,
     predicate: (params: unknown) => boolean,
     timeoutMs: number,
+    activityPredicate?: (notification: JsonRpcNotification) => boolean,
   ): Promise<unknown> {
     return new Promise((resolve, reject) => {
       const waiter: NotificationWaiter = {
         method,
         predicate,
+        activityPredicate,
         resolve,
         reject,
         timeout: setTimeout(() => {
@@ -1140,7 +1099,7 @@ class CodexPlanningService {
     });
   }
 
-  private async _waitForTurn(turnId: string): Promise<unknown> {
+  private async _waitForTurn(turnId: string, timeoutMs: number): Promise<unknown> {
     const completed = this._completedTurns.get(turnId);
     if (completed) {
       return completed;
@@ -1148,7 +1107,16 @@ class CodexPlanningService {
     const notification = await this._waitForNotification(
       'turn/completed',
       (params) => isRecord(params) && isRecord(params.turn) && params.turn.id === turnId,
-      PLAN_TIMEOUT_MS,
+      timeoutMs,
+      (event) => {
+        if (!isRecord(event.params)) {
+          return false;
+        }
+        if (event.params.turnId === turnId) {
+          return true;
+        }
+        return isRecord(event.params.turn) && event.params.turn.id === turnId;
+      },
     );
     return isRecord(notification) ? notification.turn : null;
   }
@@ -1176,8 +1144,10 @@ class CodexPlanningService {
     this._chatThreadId = null;
     this._chatLocalContextSignature = null;
     this._chatOptions = null;
+    this._compatiblePlanningModel = null;
     this._installedAppsCache = null;
     this._mcpServersCache = null;
+    this._hiveStartup.clear();
   }
 
   private async _endCurrentSession(): Promise<void> {

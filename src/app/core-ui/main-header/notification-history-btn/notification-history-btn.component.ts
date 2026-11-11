@@ -21,6 +21,7 @@ import {
 import { NotificationHistoryService } from '../../../features/notification-history/notification-history.service';
 import { NotificationHistoryEntry } from '../../../features/notification-history/notification-history.model';
 import { NavigateToTaskService } from '../../navigate-to-task/navigate-to-task.service';
+import { ShareService } from '../../../core/share/share.service';
 
 // Distinct Material Icons per entry kind — a quick visual cue in the dropdown.
 const KIND_ICON: Record<NotificationHistoryEntry['kind'], string> = {
@@ -53,6 +54,7 @@ export class NotificationHistoryBtnComponent {
   private _translate = inject(TranslateService);
   private _history = inject(NotificationHistoryService);
   private _navigateToTask = inject(NavigateToTaskService);
+  private _share = inject(ShareService);
 
   readonly menuTrigger = viewChild(MatMenuTrigger);
 
@@ -115,6 +117,11 @@ export class NotificationHistoryBtnComponent {
       } as { type: string; payload?: unknown });
       this.menuTrigger()?.closeMenu();
     }
+  }
+
+  async onCopyEntry(entry: NotificationHistoryEntry, event: MouseEvent): Promise<void> {
+    event.stopPropagation();
+    await this._share.copyToClipboard(this.translateEntry(entry), 'Notification');
   }
 
   onClearAll(): void {

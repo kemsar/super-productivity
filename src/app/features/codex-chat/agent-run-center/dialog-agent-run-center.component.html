@@ -1,0 +1,395 @@
+<header class="dialog-header">
+  <div>
+    <h2>{{ T.F.PLANNER.CODEX.AGENT_RUN.TITLE | translate }}</h2>
+    <p>{{ T.F.PLANNER.CODEX.AGENT_RUN.DESCRIPTION | translate }}</p>
+  </div>
+  <button
+    mat-icon-button
+    type="button"
+    [attr.aria-label]="T.G.CLOSE | translate"
+    (click)="close()"
+  >
+    <mat-icon>close</mat-icon>
+  </button>
+</header>
+
+<main class="dialog-body">
+  <p class="coordinator-intro">
+    {{ T.F.PLANNER.CODEX.CALM.COORDINATOR_HINT | translate }}
+  </p>
+
+  @if (error() || center.error()) {
+    <div class="callout callout--danger">
+      <mat-icon aria-hidden="true">error</mat-icon>
+      <p>{{ error() || center.error() }}</p>
+    </div>
+  }
+
+  @if (!activeRun()) {
+    <section>
+      <div class="issue-list-heading">
+        <div>
+          <h3>
+            {{
+              (isTargetedLaunch()
+                ? T.F.PLANNER.CODEX.AGENT_RUN.SELECTED_WORK
+                : showAllIssues()
+                  ? T.F.PLANNER.CODEX.AGENT_RUN.ALL_ISSUES
+                  : T.F.PLANNER.CODEX.AGENT_RUN.TODAY_ISSUES
+              ) | translate
+            }}
+          </h3>
+          <p class="muted">{{ T.F.PLANNER.CODEX.AGENT_RUN.SELECT_HINT | translate }}</p>
+        </div>
+        @if (!isTargetedLaunch()) {
+          <button
+            mat-button
+            type="button"
+            (click)="toggleAllIssues()"
+          >
+            {{
+              (showAllIssues()
+                ? T.F.PLANNER.CODEX.AGENT_RUN.SHOW_TODAY
+                : T.F.PLANNER.CODEX.AGENT_RUN.BROWSE_ALL
+              ) | translate
+            }}
+          </button>
+        }
+      </div>
+      <div class="issue-list">
+        @for (candidate of visibleCandidates(); track candidate.taskId) {
+          <article class="issue-card">
+            <mat-checkbox
+              [checked]="selectedTaskIds().has(candidate.taskId)"
+              [disabled]="
+                isBusy() ||
+                (!selectedTaskIds().has(candidate.taskId) && selectedIssues().length >= 8)
+              "
+              (change)="toggleIssue(candidate, $event.checked)"
+            >
+              <span class="issue-title">{{ candidate.taskTitle }}</span>
+              <span class="issue-meta">
+                {{ candidate.issueId }}
+                @if (candidate.projectTitle) {
+                  · {{ candidate.projectTitle }}
+                }
+              </span>
+            </mat-checkbox>
+          </article>
+        } @empty {
+          <p class="muted">
+            {{
+              (isTargetedLaunch()
+                ? T.F.PLANNER.CODEX.AGENT_RUN.NO_SELECTED_ISSUES
+                : showAllIssues()
+                  ? T.F.PLANNER.CODEX.AGENT_RUN.NO_ISSUES
+                  : T.F.PLANNER.CODEX.AGENT_RUN.NO_TODAY_ISSUES
+              ) | translate
+            }}
+          </p>
+        }
+      </div>
+    </section>
+
+    @if (selectedProjectPaths().length) {
+      <details [open]="!canCreatePlan()">
+        <summary>{{ T.F.PLANNER.CODEX.CALM.REPOSITORY_OPTIONS | translate }}</summary>
+        <p class="muted">
+          {{ T.F.PLANNER.CODEX.AGENT_RUN.REPOSITORIES_HINT | translate }}
+        </p>
+        <div class="repository-list">
+          @for (projectPath of selectedProjectPaths(); track projectPath) {
+            <article class="repository-card">
+              <strong>{{ projectPath }}</strong>
+              <div class="repository-row">
+                <div class="repository-path">
+                  {{
+                    repositoryFor(projectPath).repositoryPath ||
+                      (T.F.PLANNER.CODEX.AGENT_RUN.NO_REPOSITORY | translate)
+                  }}
+                </div>
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="isBusy()"
+                  (click)="pickRepository(projectPath)"
+                >
+                  {{ T.F.PLANNER.CODEX.AGENT_RUN.CHOOSE_REPOSITORY | translate }}
+                </button>
+              </div>
+              <mat-form-field appearance="outline">
+                <mat-label>{{
+                  T.F.PLANNER.CODEX.AGENT_RUN.BASE_BRANCH | translate
+                }}</mat-label>
+                <input
+                  matInput
+                  [ngModel]="repositoryFor(projectPath).baseBranch"
+                  [disabled]="isBusy()"
+                  (ngModelChange)="updateBaseBranch(projectPath, $event)"
+                />
+              </mat-form-field>
+            </article>
+          }
+        </div>
+      </details>
+
+      <section>
+        <mat-form-field
+          appearance="outline"
+          class="instructions-field"
+        >
+          <mat-label>{{
+            T.F.PLANNER.CODEX.AGENT_RUN.INSTRUCTIONS | translate
+          }}</mat-label>
+          <textarea
+            matInput
+            rows="3"
+            maxlength="4000"
+            [(ngModel)]="instructions"
+            [disabled]="isBusy()"
+          ></textarea>
+          <mat-hint>{{
+            T.F.PLANNER.CODEX.AGENT_RUN.INSTRUCTIONS_HINT | translate
+          }}</mat-hint>
+        </mat-form-field>
+      </section>
+    }
+  } @else {
+    <section class="run-summary">
+      <div class="run-heading">
+        <div>
+          <h3>{{ activeRun()!.title }}</h3>
+          <span class="status-pill">{{
+            statusKeys[activeRun()!.status] | translate
+          }}</span>
+        </div>
+        @if (!['preparing', 'running'].includes(activeRun()!.status)) {
+          <button
+            mat-button
+            type="button"
+            (click)="startNewRun()"
+          >
+            {{ T.F.PLANNER.CODEX.AGENT_RUN.NEW_RUN | translate }}
+          </button>
+        }
+      </div>
+      <h3>{{ T.F.PLANNER.CODEX.CALM.COORDINATOR | translate }}</h3>
+      @if (activeRun()!.coordinator?.status === 'thinking') {
+        <p role="status">{{ T.F.PLANNER.CODEX.CALM.COORDINATOR_REVIEW | translate }}</p>
+      }
+      @if (activeRun()!.coordinator?.error; as coordinatorError) {
+        <p
+          class="error-message"
+          role="alert"
+        >
+          {{ coordinatorError }}
+        </p>
+      }
+      <codex-message-content
+        [content]="activeRun()!.coordinator?.summary || activeRun()!.summary"
+      />
+      <p class="worker-counts">
+        {{ T.F.PLANNER.CODEX.AGENT_RUN.STATUS.RUNNING | translate }}:
+        {{ workerCounts().running }} ·
+        {{ T.F.PLANNER.CODEX.AGENT_RUN.STATUS.QUEUED | translate }}:
+        {{ workerCounts().queued }} ·
+        {{ T.F.PLANNER.CODEX.AGENT_RUN.STATUS.NEEDS_REVIEW | translate }}:
+        {{ workerCounts().review }}
+      </p>
+      <details>
+        <summary>{{ T.F.PLANNER.CODEX.CALM.DETAILS | translate }}</summary>
+        <p>{{ T.F.PLANNER.CODEX.AGENT_RUN.SAFETY | translate }}</p>
+        <codex-message-content [content]="activeRun()!.summary" />
+      </details>
+    </section>
+
+    <section>
+      <h3>{{ T.F.PLANNER.CODEX.AGENT_RUN.WORKERS | translate }}</h3>
+      <div class="worker-list">
+        @for (worker of activeRun()!.workers; track worker.id) {
+          <article class="worker-card">
+            <div class="worker-heading">
+              <div>
+                <strong>{{ worker.title }}</strong>
+                <span
+                  >{{ worker.issueId }} ·
+                  {{ statusKeys[worker.status] | translate }}</span
+                >
+              </div>
+            </div>
+            <details class="assignment-details">
+              <summary>{{ T.F.PLANNER.CODEX.CALM.WORKER_DETAILS | translate }}</summary>
+              <div class="worker-actions">
+                @if (worker.worktreePath) {
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    (click)="openWorktree(worker)"
+                  >
+                    {{ T.F.PLANNER.CODEX.AGENT_RUN.OPEN_WORKTREE | translate }}
+                  </button>
+                }
+                @if (isWorkerActive(worker)) {
+                  <button
+                    mat-button
+                    color="warn"
+                    type="button"
+                    (click)="cancelWorker(worker)"
+                  >
+                    {{ T.G.CANCEL | translate }}
+                  </button>
+                }
+              </div>
+              <p>{{ worker.objective }}</p>
+              <p class="muted">{{ worker.statusMessage }}</p>
+              <p class="mono">
+                {{ T.F.PLANNER.CODEX.CALM.SCOPE | translate }}:
+                {{ (worker.fileScopes || ['*']).join(', ') }}
+              </p>
+              <details>
+                <summary>
+                  {{ T.F.PLANNER.CODEX.AGENT_RUN.WORKER_INSTRUCTIONS | translate }}
+                </summary>
+                <p>{{ worker.prompt }}</p>
+              </details>
+              @if (worker.dependsOn.length) {
+                <p class="muted">
+                  {{ T.F.PLANNER.CODEX.AGENT_RUN.DEPENDS_ON | translate }}:
+                  {{ worker.dependsOn.join(', ') }}
+                </p>
+              }
+              @if (worker.branchName) {
+                <p class="mono">{{ worker.branchName }}</p>
+              }
+              @if (worker.changedFiles.length) {
+                <details>
+                  <summary>
+                    {{
+                      T.F.PLANNER.CODEX.AGENT_RUN.CHANGED_FILES
+                        | translate: { count: worker.changedFiles.length }
+                    }}
+                  </summary>
+                  <ul>
+                    @for (file of worker.changedFiles; track file) {
+                      <li class="mono">{{ file }}</li>
+                    }
+                  </ul>
+                </details>
+              }
+              @if (worker.result) {
+                <details>
+                  <summary>{{ T.F.PLANNER.CODEX.AGENT_RUN.RESULT | translate }}</summary>
+                  <codex-message-content [content]="worker.result" />
+                </details>
+              }
+            </details>
+            @if (worker.error) {
+              <p
+                class="error-message"
+                role="status"
+              >
+                {{ worker.error }}
+              </p>
+            }
+          </article>
+        }
+      </div>
+    </section>
+  }
+  @if (center.overview().runs.length > 1) {
+    <details>
+      <summary>{{ T.F.PLANNER.CODEX.CALM.HISTORY | translate }}</summary>
+      @for (run of center.overview().runs; track run.id) {
+        <button
+          mat-button
+          type="button"
+          [disabled]="isBusy()"
+          (click)="activeRun.set(run)"
+        >
+          {{ run.title }} · {{ statusKeys[run.status] | translate }}
+        </button>
+      }
+    </details>
+  }
+</main>
+
+<footer class="dialog-actions">
+  @if (!activeRun()) {
+    <button
+      mat-button
+      type="button"
+      [disabled]="isBusy()"
+      (click)="close()"
+    >
+      {{ T.G.CANCEL | translate }}
+    </button>
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
+      [disabled]="!canCreatePlan() || isBusy()"
+      (click)="createPlan()"
+    >
+      @if (isBusy()) {
+        <mat-spinner diameter="18" />
+      }
+      {{ T.F.PLANNER.CODEX.AGENT_RUN.CREATE_PLAN | translate }}
+    </button>
+  } @else if (activeRun()!.status === 'planned') {
+    <button
+      mat-button
+      type="button"
+      [disabled]="isBusy()"
+      (click)="startNewRun()"
+    >
+      {{ T.F.PLANNER.CODEX.AGENT_RUN.DISCARD_PLAN | translate }}
+    </button>
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
+      [disabled]="isBusy()"
+      (click)="launch()"
+    >
+      {{ T.F.PLANNER.CODEX.AGENT_RUN.LAUNCH | translate }}
+    </button>
+  } @else if (['preparing', 'running'].includes(activeRun()!.status)) {
+    <button
+      mat-button
+      color="warn"
+      type="button"
+      (click)="cancelRun()"
+    >
+      {{ T.F.PLANNER.CODEX.AGENT_RUN.CANCEL_RUN | translate }}
+    </button>
+  } @else {
+    @if (activeRun()!.status === 'interrupted') {
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        [disabled]="isBusy()"
+        (click)="launch()"
+      >
+        {{ T.F.PLANNER.CODEX.CALM.RESUME | translate }}
+      </button>
+    }
+    @if (['interrupted', 'needs_review', 'failed'].includes(activeRun()!.status)) {
+      <button
+        mat-button
+        type="button"
+        [disabled]="isBusy()"
+        (click)="cancelRun()"
+      >
+        {{ T.F.PLANNER.CODEX.CALM.RELEASE_RUN | translate }}
+      </button>
+    }
+    <button
+      mat-button
+      type="button"
+      (click)="close()"
+    >
+      {{ T.G.CLOSE | translate }}
+    </button>
+  }
+</footer>

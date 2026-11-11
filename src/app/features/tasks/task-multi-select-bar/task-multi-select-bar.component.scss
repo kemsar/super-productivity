@@ -49,6 +49,21 @@
   flex: 1;
 }
 
+.agent-run-btn {
+  white-space: nowrap;
+
+  @include mq(xs, max) {
+    min-width: 40px;
+    padding: 0 8px;
+    font-size: 0;
+
+    mat-icon {
+      margin: 0;
+      font-size: 20px;
+    }
+  }
+}
+
 .positioned-trigger {
   position: fixed;
   width: 0;

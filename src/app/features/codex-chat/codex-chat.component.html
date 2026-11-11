@@ -4,77 +4,173 @@
       <h2>{{ T.F.PLANNER.CODEX.CHAT_TITLE | translate }}</h2>
       <p>{{ T.F.PLANNER.CODEX.CHAT_DESCRIPTION | translate }}</p>
     </div>
-    <button
-      mat-icon-button
-      type="button"
-      [disabled]="chat.isLoading() || chat.messages().length === 0"
-      [attr.aria-label]="T.F.PLANNER.CODEX.CLEAR_CHAT | translate"
-      [title]="T.F.PLANNER.CODEX.CLEAR_CHAT | translate"
-      (click)="chat.clear()"
-    >
-      <mat-icon>delete_sweep</mat-icon>
-    </button>
+    <details class="chat-tools">
+      <summary>{{ T.F.PLANNER.CODEX.CALM.CHAT_TOOLS | translate }}</summary>
+      <div class="chat-header-actions">
+        <button
+          mat-icon-button
+          type="button"
+          [disabled]="chat.isLoading() || !chat.status()?.signedIn"
+          [attr.aria-label]="T.F.PLANNER.CODEX.AGENT_RUN.OPEN | translate"
+          [title]="T.F.PLANNER.CODEX.AGENT_RUN.OPEN | translate"
+          (click)="openAgentRunCenter()"
+        >
+          <mat-icon>account_tree</mat-icon>
+        </button>
+        <button
+          mat-icon-button
+          type="button"
+          [disabled]="chat.isLoading() || chat.messages().length === 0"
+          [attr.aria-label]="T.F.PLANNER.CODEX.CLEAR_CHAT | translate"
+          [title]="T.F.PLANNER.CODEX.CLEAR_CHAT | translate"
+          (click)="chat.clear()"
+        >
+          <mat-icon>delete_sweep</mat-icon>
+        </button>
+      </div>
+    </details>
   </header>
 
   @if (chat.status()?.signedIn && chat.options().models.length) {
-    <div class="chat-controls">
-      <label>
-        <span>{{ T.F.PLANNER.CODEX.CHAT_MODEL | translate }}</span>
-        <select
-          [ngModel]="chat.selectedModel()"
-          [disabled]="chat.isLoading()"
-          (ngModelChange)="chat.setModel($event)"
-        >
-          @for (model of chat.options().models; track model.id) {
-            <option [value]="model.id">{{ model.displayName }}</option>
-          }
-        </select>
-      </label>
-      @if (chat.options().modes.length) {
+    <details class="chat-options">
+      <summary>{{ T.F.PLANNER.CODEX.CALM.CHAT_OPTIONS | translate }}</summary>
+      <div class="chat-controls">
         <label>
-          <span>{{ T.F.PLANNER.CODEX.CHAT_MODE | translate }}</span>
+          <span>{{ T.F.PLANNER.CODEX.CHAT_MODEL | translate }}</span>
           <select
-            [ngModel]="chat.selectedMode()"
+            [ngModel]="chat.selectedModel()"
             [disabled]="chat.isLoading()"
-            (ngModelChange)="chat.selectedMode.set($event)"
+            (ngModelChange)="chat.setModel($event)"
           >
-            @for (mode of chat.options().modes; track mode.id) {
-              <option [value]="mode.id">{{ mode.displayName }}</option>
+            @for (model of chat.options().models; track model.id) {
+              <option [value]="model.id">{{ model.displayName }}</option>
             }
           </select>
         </label>
-      }
-      <label>
-        <span>{{ T.F.PLANNER.CODEX.CHAT_REASONING | translate }}</span>
-        <select
-          [ngModel]="chat.selectedReasoningEffort()"
-          [disabled]="chat.isLoading()"
-          (ngModelChange)="chat.selectedReasoningEffort.set($event)"
-        >
-          @for (effort of chat.reasoningEfforts(); track effort.id) {
-            <option [value]="effort.id">{{ effort.id }}</option>
-          }
-        </select>
-      </label>
-      <label>
-        <span>{{ T.F.PLANNER.CODEX.CHAT_CONTEXT | translate }}</span>
-        <select
-          [ngModel]="chat.contextMode()"
-          [disabled]="chat.isLoading()"
-          (ngModelChange)="chat.contextMode.set($event)"
-        >
-          <option value="auto">
-            {{ T.F.PLANNER.CODEX.CHAT_CONTEXT_AUTO | translate }}
-          </option>
-          <option value="general">
-            {{ T.F.PLANNER.CODEX.CHAT_CONTEXT_GENERAL | translate }}
-          </option>
-          <option value="workspace">
-            {{ T.F.PLANNER.CODEX.CHAT_CONTEXT_WORKSPACE | translate }}
-          </option>
-        </select>
-      </label>
-    </div>
+        @if (chat.options().modes.length) {
+          <label>
+            <span>{{ T.F.PLANNER.CODEX.CHAT_MODE | translate }}</span>
+            <select
+              [ngModel]="chat.selectedMode()"
+              [disabled]="chat.isLoading()"
+              (ngModelChange)="chat.selectedMode.set($event)"
+            >
+              @for (mode of chat.options().modes; track mode.id) {
+                <option [value]="mode.id">{{ mode.displayName }}</option>
+              }
+            </select>
+          </label>
+        }
+        <label>
+          <span>{{ T.F.PLANNER.CODEX.CHAT_REASONING | translate }}</span>
+          <select
+            [ngModel]="chat.selectedReasoningEffort()"
+            [disabled]="chat.isLoading()"
+            (ngModelChange)="chat.selectedReasoningEffort.set($event)"
+          >
+            @for (effort of chat.reasoningEfforts(); track effort.id) {
+              <option [value]="effort.id">{{ effort.id }}</option>
+            }
+          </select>
+        </label>
+        <label>
+          <span>{{ T.F.PLANNER.CODEX.CHAT_CONTEXT | translate }}</span>
+          <select
+            [ngModel]="chat.contextMode()"
+            [disabled]="chat.isLoading()"
+            (ngModelChange)="chat.contextMode.set($event)"
+          >
+            <option value="auto">
+              {{ T.F.PLANNER.CODEX.CHAT_CONTEXT_AUTO | translate }}
+            </option>
+            <option value="general">
+              {{ T.F.PLANNER.CODEX.CHAT_CONTEXT_GENERAL | translate }}
+            </option>
+            <option value="workspace">
+              {{ T.F.PLANNER.CODEX.CHAT_CONTEXT_WORKSPACE | translate }}
+            </option>
+          </select>
+        </label>
+        @if (chat.tokenUsage() || chat.accountUsage()) {
+          <div
+            class="token-usage"
+            [title]="T.F.PLANNER.CODEX.CHAT_TOKEN_USAGE_HINT | translate"
+          >
+            @if (chat.accountUsage(); as accountUsage) {
+              <div class="usage-section">
+                <strong>{{ T.F.PLANNER.CODEX.CHAT_ACCOUNT_USAGE | translate }}</strong>
+                <div class="account-usage-windows">
+                  @for (window of accountUsage.windows; track window.windowDurationMins) {
+                    <span>
+                      {{
+                        T.F.PLANNER.CODEX.CHAT_USAGE_WINDOW
+                          | translate
+                            : {
+                                period: formatUsageWindow(window.windowDurationMins),
+                                remaining: window.remainingPercent,
+                                reset: formatUsageReset(window.resetsAt),
+                              }
+                      }}
+                    </span>
+                  }
+                </div>
+              </div>
+            }
+            @if (chat.tokenUsage(); as usage) {
+              <div class="usage-section">
+                <div class="token-usage-summary">
+                  <strong>{{
+                    T.F.PLANNER.CODEX.CHAT_CONVERSATION_CAPACITY | translate
+                  }}</strong>
+                  @if (usage.contextWindow !== null) {
+                    <span>
+                      {{
+                        T.F.PLANNER.CODEX.CHAT_TOKEN_CONTEXT
+                          | translate
+                            : {
+                                used: formatTokens(usage.contextTokens),
+                                limit: formatTokens(usage.contextWindow),
+                                remaining: formatTokens(
+                                  usage.remainingContextTokens ?? 0
+                                ),
+                              }
+                      }}
+                    </span>
+                  }
+                  <span>
+                    {{
+                      T.F.PLANNER.CODEX.CHAT_TOKEN_SESSION
+                        | translate: { total: formatTokens(usage.totalTokens) }
+                    }}
+                  </span>
+                </div>
+                @if (usage.contextWindow !== null) {
+                  <progress
+                    [value]="usage.contextTokens"
+                    [max]="usage.contextWindow"
+                    [attr.aria-label]="
+                      T.F.PLANNER.CODEX.CHAT_TOKEN_CONTEXT_LABEL | translate
+                    "
+                  ></progress>
+                }
+                <span class="token-usage-breakdown">
+                  {{
+                    T.F.PLANNER.CODEX.CHAT_TOKEN_BREAKDOWN
+                      | translate
+                        : {
+                            input: formatTokens(usage.inputTokens),
+                            cached: formatTokens(usage.cachedInputTokens),
+                            output: formatTokens(usage.outputTokens),
+                            reasoning: formatTokens(usage.reasoningTokens),
+                          }
+                  }}
+                </span>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </details>
   }
 
   <div class="messages">
@@ -99,7 +195,30 @@
         </button>
       </div>
     } @else {
-      @for (message of chat.messages(); track message.id) {
+      @if (chat.messages().length > 2) {
+        <details class="conversation-history">
+          <summary>
+            {{ T.F.PLANNER.CODEX.CALM.HISTORY | translate }} ({{
+              chat.messages().length - 2
+            }})
+          </summary>
+          @for (message of chat.messages().slice(0, -2); track message.id) {
+            <article
+              class="message"
+              [class.user-message]="message.role === 'user'"
+            >
+              <strong>{{
+                (message.role === 'user'
+                  ? T.F.PLANNER.CODEX.YOU
+                  : T.F.PLANNER.CODEX.CODEX_LABEL
+                ) | translate
+              }}</strong>
+              <codex-message-content [content]="message.text" />
+            </article>
+          }
+        </details>
+      }
+      @for (message of chat.messages().slice(-2); track message.id) {
         <article
           class="message"
           [class.user-message]="message.role === 'user'"
@@ -126,6 +245,14 @@
           >
             {{ T.F.PLANNER.CODEX.CHAT_REVIEW_WORK_INBOX | translate }}
           </button>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="chat.isLoading()"
+            (click)="openAgentRunCenter()"
+          >
+            {{ T.F.PLANNER.CODEX.AGENT_RUN.OPEN | translate }}
+          </button>
         </div>
       }
 
@@ -134,7 +261,10 @@
           <mat-icon aria-hidden="true">edit_calendar</mat-icon>
           <div>
             <strong>{{ T.F.PLANNER.CODEX.CHAT_PROPOSAL_TITLE | translate }}</strong>
-            <codex-message-content [content]="chat.proposal()!.summary" />
+            <details>
+              <summary>{{ T.F.PLANNER.CODEX.CALM.DETAILS | translate }}</summary>
+              <codex-message-content [content]="chat.proposal()!.summary" />
+            </details>
             <div class="proposal-actions">
               <button
                 mat-flat-button
@@ -164,9 +294,12 @@
     }
 
     @if (chat.isLoading() && chat.status()?.signedIn) {
-      <div class="working-state">
+      <div
+        class="working-state"
+        role="status"
+      >
         <mat-spinner diameter="22" />
-        <span>{{ T.F.PLANNER.CODEX.CHAT_WORKING | translate }}</span>
+        <span>{{ progressText() }}</span>
         <button
           mat-button
           type="button"
@@ -188,6 +321,7 @@
           [(ngModel)]="draft"
           [disabled]="chat.isLoading()"
           [placeholder]="T.F.PLANNER.CODEX.CHAT_PLACEHOLDER | translate"
+          [attr.aria-label]="T.F.PLANNER.CODEX.CHAT_PLACEHOLDER | translate"
           (keydown)="onComposerKeydown($event)"
         ></textarea>
       </mat-form-field>

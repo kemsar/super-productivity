@@ -99,7 +99,15 @@ export class GitlabTreeImportService {
     // the same `<project-path>#<iid>` values as new and imports a second copy.
     // Restrict adoption to the explicitly-linked SP project and exact GitLab
     // path so unrelated issue tasks in that project remain untouched.
-    await this.adoptMappedProjectTasks(parentProviderId, existingProjectIds);
+    await this.adoptMappedProjectTasks(
+      parentProviderId,
+      Object.fromEntries(
+        Object.entries(projectMapping).map(([projectPath, entry]) => [
+          projectPath,
+          entry.spProjectId,
+        ]),
+      ),
+    );
 
     // Pass 1: create SP projects for any discovered GitLab project not already
     // in the mapping. No new GitLab providers — the parent group provider

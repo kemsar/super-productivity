@@ -1,7 +1,10 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import {
   CodexChatContextMode,
+  CodexAccountUsage,
   CodexChatOptions,
+  CodexChatProgressUpdate,
+  CodexChatTokenUsage,
   CodexPlanningProjectSnapshot,
   CodexPlanningProposal,
   CodexPlanningStatus,
@@ -25,6 +28,10 @@ export class CodexChatService {
   readonly proposal = signal<CodexPlanningProposal | null>(null);
   readonly proposalProjects = signal<ReadonlyArray<CodexPlanningProjectSnapshot>>([]);
   readonly isLoading = signal(false);
+  readonly progress = signal<CodexChatProgressUpdate | null>(null);
+  readonly activeWorkflow = signal<'work-inbox-review' | null>(null);
+  readonly tokenUsage = signal<CodexChatTokenUsage | null>(null);
+  readonly accountUsage = signal<CodexAccountUsage | null>(null);
   readonly error = signal<string | null>(null);
   readonly options = signal<CodexChatOptions>({ models: [], modes: [] });
   readonly selectedModel = signal<string | null>(null);
@@ -38,6 +45,10 @@ export class CodexChatService {
   );
 
   constructor() {
+    window.ea.codexPlanning.onChatProgress((progress) => {
+      if (this.isLoading()) this.progress.set(progress);
+    });
+    window.ea.codexPlanning.onChatTokenUsage((usage) => this.tokenUsage.set(usage));
     void this.refreshStatus();
   }
 
@@ -48,6 +59,7 @@ export class CodexChatService {
       this.status.set(status);
       if (status.signedIn) {
         await this._refreshOptions();
+        void this._refreshAccountUsage();
       }
     } catch (error) {
       this.error.set(this._errorText(error, 'Codex is unavailable.'));
@@ -104,10 +116,18 @@ export class CodexChatService {
     ]);
     this.isLoading.set(true);
     this.error.set(null);
+    this.activeWorkflow.set(reconcileClosedGitlabTasks ? 'work-inbox-review' : null);
+    this.progress.set({
+      phase: reconcileClosedGitlabTasks ? 'reconciling' : 'preparing',
+    });
     try {
-      const reconciliation = reconcileClosedGitlabTasks
-        ? await this._planningService.reconcileClosedGitlabTasks()
-        : null;
+      const [reconciliation, duplicateDeletions] = reconcileClosedGitlabTasks
+        ? await Promise.all([
+            this._planningService.reconcileClosedGitlabTasks(),
+            this._planningService.findDuplicateTaskDeletions(),
+          ])
+        : [null, []];
+      this.progress.set({ phase: 'preparing' });
       const includeWorkspace = forceWorkspace || this._shouldIncludeWorkspace(text);
       this._lastTurnUsedWorkspace = includeWorkspace;
       const [localContext, context] = await Promise.all([
@@ -129,6 +149,7 @@ export class CodexChatService {
             `- Checked ${reconciliation.checked} open linked local task(s).`,
             `- Marked ${reconciliation.completed} complete because GitLab reports the issue closed.`,
             `- Could not verify ${reconciliation.failed}.`,
+            `- Found ${duplicateDeletions.length} safely provable duplicate task(s) for review.`,
             'Include this result in the briefing.',
           ].join('\n')
         : text;
@@ -136,6 +157,7 @@ export class CodexChatService {
         message: requestMessage,
         localContext,
         context,
+        ...(reconcileClosedGitlabTasks ? { workflow: 'work-inbox-review' as const } : {}),
         settings: {
           model: this.selectedModel(),
           mode: this.selectedMode(),
@@ -147,11 +169,20 @@ export class CodexChatService {
         ...messages,
         { id: this._nextMessageId++, role: 'assistant', text: result.message },
       ]);
+      const proposal = {
+        ...result.proposal,
+        taskDeletions: reconcileClosedGitlabTasks
+          ? duplicateDeletions
+          : result.proposal.taskDeletions,
+      };
       this.proposalProjects.set(context?.projects ?? []);
-      this.proposal.set(this._hasActions(result.proposal) ? result.proposal : null);
+      this.proposal.set(this._hasActions(proposal) ? proposal : null);
     } catch (error) {
       this.error.set(this._errorText(error, 'Codex could not respond.'));
     } finally {
+      void this._refreshAccountUsage();
+      this.progress.set(null);
+      this.activeWorkflow.set(null);
       this.isLoading.set(false);
     }
   }
@@ -163,6 +194,7 @@ export class CodexChatService {
     this.error.set(null);
     await window.ea.codexPlanning.resetChat();
     this.messages.set([]);
+    this.tokenUsage.set(null);
     this._lastTurnUsedWorkspace = false;
     this.dismissProposal();
   }
@@ -193,6 +225,10 @@ export class CodexChatService {
         options.modes[0]?.id ??
         null,
     );
+  }
+
+  private async _refreshAccountUsage(): Promise<void> {
+    this.accountUsage.set(await window.ea.codexPlanning.getAccountUsage());
   }
 
   private _shouldIncludeWorkspace(message: string): boolean {

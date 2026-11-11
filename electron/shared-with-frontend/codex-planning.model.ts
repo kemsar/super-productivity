@@ -27,6 +27,8 @@ export interface CodexPlanningTaskSnapshot {
   ownership: CodexPlanningTaskOwnership;
   notes: string;
   isOnToday: boolean;
+  /** 3 = high, 2 = medium, 1 = low; absent on older snapshots. */
+  priority?: 1 | 2 | 3 | null;
 }
 
 export interface CodexPlanningProjectSnapshot {
@@ -119,6 +121,16 @@ export interface CodexPlanningRequest {
   projects: CodexPlanningProjectSnapshot[];
   days: CodexPlanningDaySnapshot[];
   gitlabPortfolio: CodexPlanningGitlabPortfolioSnapshot;
+  /** Temporary review context; never persisted or applied automatically. */
+  replan?: CodexReplanContext;
+}
+
+export const CODEX_REPLAN_BATCH_SIZE = 10;
+export interface CodexReplanContext {
+  requestId: string;
+  taskIds: string[];
+  earliestDay: string;
+  stagedPlans: Array<{ taskId: string; day: string | null }>;
 }
 
 export interface CodexPlanningRecommendation {
@@ -246,6 +258,7 @@ export interface CodexChatLocalTaskSnapshot {
   hasNotes: boolean;
   dueDay: string | null;
   dueWithTime: number | null;
+  repeatCfgId: string | null;
   issueType: string | null;
   issueId: string | null;
   issueProviderId: string | null;
@@ -262,11 +275,147 @@ export interface CodexChatRequest {
   localContext: CodexChatLocalContext;
   context: CodexPlanningRequest | null;
   settings: CodexChatSettings;
+  workflow?: 'work-inbox-review';
 }
 
 export interface CodexChatTurnResult {
   message: string;
   proposal: CodexPlanningProposal;
+}
+
+export type CodexChatProgressPhase =
+  | 'preparing'
+  | 'reconciling'
+  | 'source'
+  | 'analyzing'
+  | 'writing';
+
+export interface CodexChatProgressUpdate {
+  phase: CodexChatProgressPhase;
+  source?: string;
+}
+
+export interface CodexChatTokenUsage {
+  totalTokens: number;
+  contextTokens: number;
+  contextWindow: number | null;
+  remainingContextTokens: number | null;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  reasoningTokens: number;
+}
+
+export type CodexAgentWorkerStatus =
+  | 'queued'
+  | 'preparing'
+  | 'running'
+  | 'needs_review'
+  | 'failed'
+  | 'cancelled'
+  | 'interrupted';
+
+export type CodexAgentRunStatus =
+  | 'planning'
+  | 'planned'
+  | 'preparing'
+  | 'running'
+  | 'needs_review'
+  | 'failed'
+  | 'cancelled'
+  | 'interrupted';
+
+export interface CodexAgentRunIssue {
+  taskId: string;
+  taskTitle: string;
+  taskNotes: string;
+  projectTitle: string | null;
+  issueId: string;
+  issueProviderId: string;
+  gitlabProjectPath: string;
+}
+
+export interface CodexAgentRepositoryMapping {
+  gitlabProjectPath: string;
+  repositoryPath: string;
+  baseBranch: string;
+}
+
+export interface CodexAgentRunPlanRequest {
+  title: string;
+  instructions: string;
+  issues: CodexAgentRunIssue[];
+  repositories: CodexAgentRepositoryMapping[];
+  model: string | null;
+  reasoningEffort: string | null;
+}
+
+export interface CodexAgentWorkerPlan {
+  id: string;
+  taskId: string;
+  issueId: string;
+  title: string;
+  objective: string;
+  prompt: string;
+  gitlabProjectPath: string;
+  repositoryPath: string;
+  baseBranch: string;
+  dependsOn: string[];
+  /** Relative files/directories owned by this worker; absent means exclusive repository use. */
+  fileScopes?: string[];
+}
+
+export interface CodexAgentWorkerState extends CodexAgentWorkerPlan {
+  status: CodexAgentWorkerStatus;
+  statusMessage: string;
+  branchName: string | null;
+  worktreePath: string | null;
+  threadId: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  result: string | null;
+  error: string | null;
+  changedFiles: string[];
+}
+
+export interface CodexAgentRunState {
+  id: string;
+  title: string;
+  summary: string;
+  instructions: string;
+  status: CodexAgentRunStatus;
+  createdAt: string;
+  updatedAt: string;
+  model: string | null;
+  reasoningEffort: string | null;
+  workers: CodexAgentWorkerState[];
+  /** Optional for runs saved before continuing coordinator sessions were introduced. */
+  coordinator?: {
+    threadId: string | null;
+    status: 'ready' | 'thinking' | 'needs_review' | 'failed' | 'interrupted';
+    summary: string;
+    error: string | null;
+    reviewedWorkerIds: string[];
+  };
+}
+
+export interface CodexAgentRunOverview {
+  runs: CodexAgentRunState[];
+  repositories: CodexAgentRepositoryMapping[];
+}
+
+export interface CodexAccountUsageWindow {
+  usedPercent: number;
+  remainingPercent: number;
+  windowDurationMins: number;
+  resetsAt: number;
+}
+
+export interface CodexAccountUsage {
+  ordinaryUsageAllowed: boolean;
+  windows: CodexAccountUsageWindow[];
+  hasCredits: boolean;
+  unlimitedCredits: boolean;
 }
 
 export interface CodexPlanningApi {
@@ -276,7 +425,15 @@ export interface CodexPlanningApi {
   refinePlan(request: CodexPlanningFeedbackRequest): Promise<CodexPlanningTurnResult>;
   endSession(sessionId: string): Promise<void>;
   getChatOptions(): Promise<CodexChatOptions>;
+  getAccountUsage(): Promise<CodexAccountUsage | null>;
   sendChatMessage(request: CodexChatRequest): Promise<CodexChatTurnResult>;
+  onChatProgress(listener: (progress: CodexChatProgressUpdate) => void): () => void;
+  onChatTokenUsage(listener: (usage: CodexChatTokenUsage) => void): void;
   resetChat(): Promise<void>;
-  cancel(): Promise<void>;
+  getAgentRuns(): Promise<CodexAgentRunOverview>;
+  createAgentRunPlan(request: CodexAgentRunPlanRequest): Promise<CodexAgentRunState>;
+  launchAgentRun(runId: string): Promise<CodexAgentRunState>;
+  cancelAgentRun(runId: string): Promise<CodexAgentRunState>;
+  cancelAgentWorker(runId: string, workerId: string): Promise<CodexAgentRunState>;
+  cancel(replanRequestId?: string): Promise<void>;
 }

@@ -2613,6 +2613,8 @@ describe('IssueTwoWaySyncEffects', () => {
 
         expect(createIssueSpy).toHaveBeenCalledWith('New Task', jasmine.anything(), {
           taskId: 'task-new',
+          projectId: 'project-1',
+          extras: { description: undefined },
         });
         // Date.now() here made the first poll compare it against the ETag hash
         // and flag every created task as remotely updated.
@@ -2859,11 +2861,10 @@ describe('IssueTwoWaySyncEffects', () => {
         'Email from @alex about #release',
         provider,
         {
+          taskId: 'task-from-email',
           projectId: 'project-1',
           extras: jasmine.objectContaining({
             description: 'Reviewed email context',
-            assignees: undefined,
-            labels: undefined,
           }),
         },
       );
@@ -3179,6 +3180,8 @@ describe('IssueTwoWaySyncEffects', () => {
           jasmine.anything(),
           {
             taskId: 'task-moved',
+            projectId: 'project-1',
+            extras: { description: undefined },
           },
         );
         expect(taskServiceSpy.update).toHaveBeenCalledWith(
@@ -3210,6 +3213,8 @@ describe('IssueTwoWaySyncEffects', () => {
           jasmine.anything(),
           {
             taskId: 'task-moved',
+            projectId: 'project-1',
+            extras: { description: undefined },
           },
         );
       }));
@@ -3841,6 +3846,8 @@ describe('IssueTwoWaySyncEffects', () => {
 
         expect(createIssueSpy).toHaveBeenCalledWith('Write report', cfg, {
           taskId: 'task-new',
+          projectId: 'project-1',
+          extras: { description: undefined },
         });
         expect(taskServiceSpy.update).toHaveBeenCalledWith(
           'task-new',
@@ -3902,6 +3909,8 @@ describe('IssueTwoWaySyncEffects', () => {
 
         expect(createIssueSpy).toHaveBeenCalledWith('Fix #hash handling', cfg, {
           taskId: 'task-new',
+          projectId: 'project-1',
+          extras: { description: undefined },
         });
         expect(taskServiceSpy.update).toHaveBeenCalledWith(
           'task-new',

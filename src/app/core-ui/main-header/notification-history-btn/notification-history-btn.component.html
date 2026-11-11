@@ -63,7 +63,12 @@
           >
             <mat-icon class="item-icon">{{ iconFor(entry) }}</mat-icon>
             <div class="item-body">
-              <div class="item-msg">{{ translateEntry(entry) }}</div>
+              <div
+                class="item-msg"
+                (click)="$event.stopPropagation()"
+              >
+                {{ translateEntry(entry) }}
+              </div>
               <div class="item-meta">
                 <span class="item-time">{{ relativeTime(entry) }}</span>
                 @if (entry.taskId) {
@@ -73,6 +78,16 @@
                 }
               </div>
             </div>
+            <button
+              mat-icon-button
+              type="button"
+              class="copy-btn"
+              [attr.aria-label]="T.NOTIFICATION_HISTORY.COPY | translate"
+              [matTooltip]="T.NOTIFICATION_HISTORY.COPY | translate"
+              (click)="onCopyEntry(entry, $event)"
+            >
+              <mat-icon>content_copy</mat-icon>
+            </button>
           </li>
         } @empty {
           <li class="notification-history-empty">

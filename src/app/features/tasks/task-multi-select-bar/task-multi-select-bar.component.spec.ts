@@ -26,11 +26,13 @@ describe('TaskMultiSelectBarComponent', () => {
   let routerEvents$: Subject<unknown>;
   let workContext$: Subject<{ activeId: string; activeType: WorkContextType }>;
   let selectedTasks: ReturnType<typeof signal<Task[]>>;
+  let dialogOpen: jasmine.Spy;
 
   beforeEach(async () => {
     routerEvents$ = new Subject();
     workContext$ = new Subject();
     selectedTasks = signal<Task[]>([]);
+    dialogOpen = jasmine.createSpy('open');
     await TestBed.configureTestingModule({
       imports: [
         TaskMultiSelectBarComponent,
@@ -82,7 +84,7 @@ describe('TaskMultiSelectBarComponent', () => {
           },
         },
         { provide: GlobalConfigService, useValue: { cfg: signal(undefined) } },
-        { provide: MatDialog, useValue: { openDialogs: [] } },
+        { provide: MatDialog, useValue: { openDialogs: [], open: dialogOpen } },
       ],
     }).compileComponents();
 
@@ -200,6 +202,40 @@ describe('TaskMultiSelectBarComponent', () => {
     multiSelect.toggle('a');
     fixture.destroy();
     expect(multiSelect.count()).toBe(0);
+  });
+
+  it('opens an agent run for an eligible GitLab-linked selection', async () => {
+    selectedTasks.set([
+      {
+        ...DEFAULT_TASK,
+        id: 'a',
+        title: 'Issue A',
+        projectId: 'p1',
+        issueType: 'GITLAB',
+        issueId: 'cu/odin#1',
+        issueProviderId: 'gitlab',
+      },
+      {
+        ...DEFAULT_TASK,
+        id: 'b',
+        title: 'Issue B',
+        projectId: 'p1',
+        issueType: 'GITLAB',
+        issueId: 'cu/odin#2',
+        issueProviderId: 'gitlab',
+      },
+    ]);
+    multiSelect.toggle('a');
+    multiSelect.toggle('b');
+
+    await fixture.componentInstance.openAgentRun();
+
+    expect(dialogOpen).toHaveBeenCalledWith(
+      jasmine.any(Function),
+      jasmine.objectContaining({
+        data: { taskIds: ['a', 'b'], source: 'selection' },
+      }),
+    );
   });
 
   for (const tag of ['task', 'planner-task']) {

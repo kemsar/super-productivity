@@ -12,11 +12,11 @@ import {
 const MAX_LOCAL_TASKS = 10_000;
 const MAX_LOCAL_PROJECTS = 2_000;
 const MAX_LOCAL_CATALOG_CHARS = 140_000;
-const MAX_WORKSPACE_TASK_CHARS = 120_000;
-const MAX_WORKSPACE_GITLAB_CHARS = 170_000;
-const MAX_WORKSPACE_EPIC_CHARS = 30_000;
-const MAX_WORKSPACE_PROJECT_CHARS = 25_000;
-const MAX_WORKSPACE_DAY_CHARS = 50_000;
+const MAX_WORKSPACE_TASK_CHARS = 50_000;
+const MAX_WORKSPACE_GITLAB_CHARS = 75_000;
+const MAX_WORKSPACE_EPIC_CHARS = 12_000;
+const MAX_WORKSPACE_PROJECT_CHARS = 10_000;
+const MAX_WORKSPACE_DAY_CHARS = 20_000;
 const MAX_DUPLICATE_GROUPS = 500;
 
 export interface ConnectedApp {
@@ -34,6 +34,33 @@ export interface CodexTurnOverrides {
   effort?: string;
   collaborationMode?: Record<string, unknown>;
 }
+
+export const unavailableCodexModelFromError = (error: unknown): string | null => {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  if (
+    !/model_not_found|model is not supported|model.+not supported.+ChatGPT account/i.test(
+      message,
+    )
+  ) {
+    return null;
+  }
+  return (
+    message.match(/["']model["']\s*:\s*["']([^"']+)["']/i)?.[1] ??
+    message.match(/["']([^"']+)["'] model is not supported/i)?.[1] ??
+    null
+  );
+};
+
+export const codexPlanningModelFallbacks = (
+  options: CodexChatOptions,
+  excludedModels: ReadonlySet<string>,
+): CodexChatModelOption[] => {
+  const available = options.models.filter((model) => !excludedModels.has(model.id));
+  const defaultModel = available.find((model) => model.isDefault);
+  return defaultModel
+    ? [defaultModel, ...available.filter((model) => model.id !== defaultModel.id)]
+    : available;
+};
 
 export const findConnectedApp = (
   apps: ReadonlyArray<ConnectedApp>,
@@ -123,6 +150,8 @@ export const sanitizeCodexChatLocalContext = (value: unknown): CodexChatLocalCon
     hasNotes: task.hasNotes === true,
     dueDay: task.dueDay === null ? null : stringValue(task.dueDay, 10) || null,
     dueWithTime: Number.isFinite(task.dueWithTime) ? Number(task.dueWithTime) : null,
+    repeatCfgId:
+      task.repeatCfgId === null ? null : stringValue(task.repeatCfgId, 200) || null,
     issueType: task.issueType === null ? null : stringValue(task.issueType, 50) || null,
     issueId: task.issueId === null ? null : stringValue(task.issueId, 200) || null,
     issueProviderId:
@@ -377,7 +406,25 @@ export const compactLocalContext = (
   };
 };
 
-const compactWorkspaceSnapshot = (
+const workspaceLocalTaskEvidencePrompt = (
+  localContext: CodexChatLocalContext,
+): string => {
+  const duplicates = duplicateGroups(localContext.tasks);
+  const duplicateCandidateGroups = takeWithinJsonBudget(
+    duplicates.slice(0, MAX_DUPLICATE_GROUPS),
+    45_000,
+  );
+  return [
+    'The workspace snapshot already contains the current open task details. The supplemental local evidence below exists only for duplicate reconciliation and project ID lookup; do not treat it as a second task list.',
+    `Supplemental local evidence:\n${JSON.stringify({
+      projects: takeWithinJsonBudget(localContext.projects, 10_000),
+      duplicateCandidateGroups,
+      omittedDuplicateGroupCount: duplicates.length - duplicateCandidateGroups.length,
+    })}`,
+  ].join('\n\n');
+};
+
+export const compactWorkspaceSnapshot = (
   request: CodexPlanningRequest,
 ): Record<string, unknown> => {
   const tasks = takeWithinJsonBudget(
@@ -450,17 +497,27 @@ export const buildCodexPlanningInput = (
 export const buildCodexChatPrompt = (
   message: string,
   localContext: CodexChatLocalContext,
-  includeCatalog: boolean,
+  _includeCatalog: boolean,
   request: CodexPlanningRequest,
   calendarAvailable: boolean,
   emailAvailable: boolean,
   hiveMemoryAvailable: boolean,
   connectedCapabilityNames: ReadonlyArray<string> = [],
   mcpServerNames: ReadonlyArray<string> = [],
+  workflow?: 'work-inbox-review',
 ): string =>
   [
     `User message:\n${message}`,
-    localTaskCatalogPrompt(localContext, includeCatalog),
+    workspaceLocalTaskEvidencePrompt(localContext),
+    workflow === 'work-inbox-review'
+      ? [
+          'Act as the coordinating agent for a bounded work-inbox review.',
+          'Delegate independent read-only research to child agents in parallel: Outlook email, Outlook calendar, Teams and other relevant connected work sources, and Hive Memory.',
+          'Give each worker a narrow recent or upcoming time window, require concise findings with source and date, and do not copy sensitive message bodies.',
+          'GitLab and Super Productivity are already represented by the supplied snapshot; do not rescan them through MCP unless a specific missing fact is essential.',
+          'Do not let one unavailable or slow source block the briefing. Report that source as unavailable and synthesize the completed workers.',
+        ].join(' ')
+      : '',
     [
       'Use the fresh Super Productivity and GitLab portfolio snapshot below to answer questions about tasks, schedules, projects, milestones, epics, dependencies, and releases.',
       `The snapshot covers ${request.today} through the next 31 days in ${request.timeZone}.`,
@@ -490,7 +547,7 @@ export const buildCodexChatPrompt = (
       'To unschedule a task on any day, use taskUpdates with scheduleAction="unschedule".',
       'Use suggestedTasks for new work found in email or requested by the user.',
       'Never claim that a proposed change has already been applied. Never complete tasks and never silently delete tasks.',
-      'Only when the user explicitly asks to clean up duplicates, use taskDeletions to nominate the redundant local taskId and the retainedTaskId. The catalog must prove both are top-level tasks in the same Super Productivity project and either link the same GitLab issue or are purely local tasks with exactly matching normalized titles. Explain which copy is kept and what data the deleted copy contains. Never delete an externally linked task unless both copies are proven to link the same GitLab issue; exact-title purely local duplicates are allowed.',
+      'Only when the user explicitly asks to clean up duplicates, use taskDeletions to nominate the redundant local taskId and the retainedTaskId. The catalog must prove both are top-level, non-repeating tasks in the same Super Productivity project and either link the same GitLab issue or are purely local tasks with exactly matching normalized titles. Explain which copy is kept and what data the deleted copy contains. Never delete a task with repeatCfgId, and never delete an externally linked task unless both copies are proven to link the same GitLab issue; exact-title purely local duplicates are allowed.',
       'For informational questions, return empty proposal arrays.',
       'Format the message as readable Markdown. When a dependency or release sequence benefits from a diagram, use a fenced Mermaid diagram with simple flowchart TD or flowchart LR syntax.',
     ].join(' '),

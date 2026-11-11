@@ -10,6 +10,8 @@ import { CodexChatService } from './codex-chat.service';
 describe('CodexChatService', () => {
   let originalEa: typeof window.ea | undefined;
   let api: jasmine.SpyObj<CodexPlanningApi>;
+  let progressListener: Parameters<CodexPlanningApi['onChatProgress']>[0];
+  let tokenUsageListener: Parameters<CodexPlanningApi['onChatTokenUsage']>[0];
   let planningService: jasmine.SpyObj<CodexPlanningService>;
   const context: CodexPlanningRequest = {
     mode: 'today',
@@ -53,9 +55,20 @@ describe('CodexChatService', () => {
       'endSession',
       'getChatOptions',
       'sendChatMessage',
+      'onChatProgress',
+      'onChatTokenUsage',
       'resetChat',
       'cancel',
     ]);
+    api.onChatProgress.and.callFake((listener) => {
+      progressListener = listener;
+      return () => {
+        progressListener = () => undefined;
+      };
+    });
+    api.onChatTokenUsage.and.callFake((listener) => {
+      tokenUsageListener = listener;
+    });
     api.getStatus.and.resolveTo({
       available: true,
       signedIn: true,
@@ -92,6 +105,7 @@ describe('CodexChatService', () => {
       'buildChatLocalContext',
       'buildRequest',
       'reconcileClosedGitlabTasks',
+      'findDuplicateTaskDeletions',
     ]);
     planningService.buildChatLocalContext.and.resolveTo(localContext);
     planningService.buildRequest.and.resolveTo(context);
@@ -100,6 +114,7 @@ describe('CodexChatService', () => {
       completed: 2,
       failed: 0,
     });
+    planningService.findDuplicateTaskDeletions.and.resolveTo([]);
     window.ea = { codexPlanning: api } as unknown as typeof window.ea;
     TestBed.configureTestingModule({
       providers: [
@@ -155,6 +170,7 @@ describe('CodexChatService', () => {
     await service.reviewWorkInbox('Review everything requiring my attention.');
 
     expect(planningService.reconcileClosedGitlabTasks).toHaveBeenCalled();
+    expect(planningService.findDuplicateTaskDeletions).toHaveBeenCalled();
     expect(planningService.buildRequest).toHaveBeenCalled();
     expect(api.sendChatMessage).toHaveBeenCalledWith(
       jasmine.objectContaining({
@@ -163,8 +179,62 @@ describe('CodexChatService', () => {
         ),
         localContext,
         context,
+        workflow: 'work-inbox-review',
       }),
     );
+  });
+
+  it('always includes locally proven duplicate cleanup in an inbox review', async () => {
+    planningService.findDuplicateTaskDeletions.and.resolveTo([
+      {
+        taskId: 'duplicate',
+        taskTitle: 'Same task',
+        retainedTaskId: 'retained',
+        retainedTaskTitle: 'Same task',
+        reason: 'Same GitLab issue.',
+        timeSpentMinutes: 0,
+        hasNotes: false,
+        subTaskCount: 0,
+      },
+    ]);
+    const service = TestBed.inject(CodexChatService);
+    await service.refreshStatus();
+
+    await service.reviewWorkInbox('Review everything requiring my attention.');
+
+    expect(service.proposal()?.taskDeletions.map(({ taskId }) => taskId)).toEqual([
+      'duplicate',
+    ]);
+  });
+
+  it('shows safe live progress from the Codex turn while a review is running', () => {
+    const service = TestBed.inject(CodexChatService);
+    service.isLoading.set(true);
+
+    progressListener({ phase: 'source', source: 'Microsoft Outlook Email' });
+
+    expect(service.progress()).toEqual({
+      phase: 'source',
+      source: 'Microsoft Outlook Email',
+    });
+  });
+
+  it('keeps the latest Codex token usage visible', () => {
+    const service = TestBed.inject(CodexChatService);
+    const usage = {
+      totalTokens: 48_000,
+      contextTokens: 18_000,
+      contextWindow: 128_000,
+      remainingContextTokens: 110_000,
+      inputTokens: 15_000,
+      cachedInputTokens: 4_000,
+      outputTokens: 3_000,
+      reasoningTokens: 2_000,
+    };
+
+    tokenUsageListener(usage);
+
+    expect(service.tokenUsage()).toEqual(usage);
   });
 
   it('does not reconcile GitLab tasks for ordinary workspace chat', async () => {

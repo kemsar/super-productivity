@@ -21,7 +21,9 @@ export const isSafeCodexTaskDeletionPair = (
     task.id === retainedTask.id ||
     task.projectId !== retainedTask.projectId ||
     task.parentId !== null ||
-    retainedTask.parentId !== null
+    retainedTask.parentId !== null ||
+    task.repeatCfgId !== null ||
+    retainedTask.repeatCfgId !== null
   ) {
     return false;
   }

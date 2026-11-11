@@ -8,9 +8,10 @@
 }
 
 .notification-history-panel {
-  min-width: 320px;
-  max-width: 380px;
-  max-height: 60vh;
+  width: min(520px, calc(100vw - 24px));
+  min-width: min(320px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: 70vh;
   display: flex;
   flex-direction: column;
 }
@@ -43,7 +44,7 @@
 
 .notification-history-item {
   display: grid;
-  grid-template-columns: 24px 1fr;
+  grid-template-columns: 24px minmax(0, 1fr) 36px;
   gap: 10px;
   align-items: flex-start;
   padding: 8px 12px;
@@ -91,7 +92,10 @@
   .item-msg {
     font-size: 13px;
     line-height: 1.35;
+    white-space: pre-wrap;
     overflow-wrap: anywhere;
+    user-select: text;
+    cursor: text;
   }
 
   .item-meta {
@@ -104,6 +108,18 @@
   .item-link {
     text-transform: uppercase;
     letter-spacing: 0.03em;
+  }
+
+  .copy-btn {
+    width: 32px;
+    height: 32px;
+    margin: -6px -6px 0 0;
+
+    mat-icon {
+      font-size: 18px;
+      width: 18px;
+      height: 18px;
+    }
   }
 }
 

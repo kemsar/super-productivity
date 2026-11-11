@@ -677,7 +677,11 @@ export class LocalRestApiHandlerService {
     // GitLab label (which syncs back to a tag), so we must leave the raw
     // title for its effect to re-parse. Build a NEW fields object — Task's
     // tagIds is readonly.
-    if (parsed.labels.length && !(await this._isGitlabAutoCreateProject(projectId))) {
+    if (
+      !isIgnoreShortSyntax &&
+      parsed.labels.length &&
+      !(await this._isGitlabAutoCreateProject(projectId))
+    ) {
       const tagIds = this._resolveLabelsToTagIds(
         parsed.labels,
         Array.isArray(additionalFields.tagIds) ? [...additionalFields.tagIds] : [],

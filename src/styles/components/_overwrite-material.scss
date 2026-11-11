@@ -544,6 +544,12 @@ body.isVerticalActionBar .cdk-overlay-pane.mat-mdc-tooltip-panel {
 }
 
 // SNACK
+// Notification history needs more room than Material's default menu maximum so
+// long errors, URLs and sync details remain readable instead of overflowing.
+.notification-history-menu.mat-mdc-menu-panel {
+  max-width: none;
+}
+
 // Move snack bar above mobile bottom nav for all touch devices
 @include media-queries.mq(xs, max) {
   // Apply to all touch devices, not just when mobile bottom nav is shown

@@ -1,0 +1,49 @@
+:host {
+  display: block;
+  overflow-wrap: anywhere;
+}
+h2 {
+  font-size: var(--font-size-2xl);
+  margin: var(--s2) 0;
+}
+.muted {
+  color: var(--text-color-muted);
+}
+.destinations,
+.date-choice,
+.codex-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s);
+  margin: var(--s2) 0;
+}
+.codex-actions p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.suggestion,
+.codex-context {
+  margin: var(--s2) 0;
+}
+.brief {
+  white-space: pre-wrap;
+}
+.deadline {
+  font-weight: var(--font-weight-semibold);
+}
+.review-list {
+  list-style: none;
+  padding: 0;
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--s);
+    padding: var(--s) 0;
+    border-bottom: 1px solid var(--extra-border-color);
+  }
+}
+.error {
+  color: var(--c-warn);
+}

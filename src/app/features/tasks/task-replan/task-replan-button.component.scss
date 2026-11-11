@@ -1,0 +1,12 @@
+:host {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+button {
+  height: auto;
+  min-height: var(--bar-height);
+  max-width: 100%;
+  white-space: normal;
+}

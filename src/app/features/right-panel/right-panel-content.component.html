@@ -1,5 +1,7 @@
 @if (panelContent() === 'CODEX_CHAT') {
-  <codex-chat [@slideInFromRight]></codex-chat>
+  @defer (on immediate) {
+    <codex-chat [@slideInFromRight]></codex-chat>
+  }
 } @else if (panelContent() === 'ISSUE_PANEL') {
   @defer (on immediate; prefetch on idle) {
     <issue-panel [@slideInFromRight]></issue-panel>

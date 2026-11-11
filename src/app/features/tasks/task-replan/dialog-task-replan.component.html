@@ -1,0 +1,210 @@
+<h1 mat-dialog-title>{{ T.F.TASK.REPLAN.TITLE | translate }}</h1>
+<mat-dialog-content>
+  <p>{{ T.F.TASK.REPLAN.DESCRIPTION | translate }}</p>
+  @if (isCodexAvailable && !ready()) {
+    <div class="codex-actions">
+      <button
+        mat-stroked-button
+        type="button"
+        [disabled]="isSuggesting()"
+        (click)="askCodex()"
+      >
+        {{ T.F.TASK.REPLAN.ASK_CODEX | translate }}
+      </button>
+      @if (isSuggesting()) {
+        <button
+          mat-button
+          type="button"
+          (click)="cancelSuggestions()"
+        >
+          {{ T.F.TASK.REPLAN.STOP_CODEX | translate }}
+        </button>
+        <p
+          role="status"
+          aria-live="polite"
+        >
+          {{ progressText() }}
+        </p>
+      } @else {
+        <p class="muted">{{ T.F.TASK.REPLAN.AI_CONTEXT | translate }}</p>
+      }
+    </div>
+  }
+  @if (advice(); as advice) {
+    <details class="codex-context">
+      <summary>
+        {{ T.F.TASK.REPLAN.AI_BRIEF | translate }}
+        @if (advice.warnings.length) {
+          ({{ advice.warnings.length }})
+        }
+      </summary>
+      <p class="brief">{{ advice.summary }}</p>
+      @for (warning of advice.warnings; track $index) {
+        <p>{{ warning }}</p>
+      }
+    </details>
+  }
+  @if (current(); as task) {
+    <p
+      class="muted"
+      role="status"
+    >
+      {{ index() + 1 }} / {{ data.tasks.length }}
+    </p>
+    <h2>{{ task.title }}</h2>
+    @if (suggestion(); as suggestion) {
+      <div class="callout callout--info suggestion">
+        <div>
+          <p>
+            <strong
+              >{{ T.F.TASK.REPLAN.AI_SUGGESTS | translate }}:
+              @if (suggestion.day) {
+                {{ suggestion.day | date: 'fullDate' }}
+              } @else {
+                {{ T.F.TASK.REPLAN.UNSCHEDULED | translate }}
+              }
+            </strong>
+          </p>
+          <p>{{ suggestion.reason }}</p>
+          <button
+            mat-flat-button
+            type="button"
+            (click)="useSuggestion()"
+          >
+            {{ T.F.TASK.REPLAN.USE_SUGGESTION | translate }}
+          </button>
+        </div>
+      </div>
+    } @else if (advice()) {
+      <p class="muted">{{ T.F.TASK.REPLAN.AI_NO_SUGGESTION | translate }}</p>
+    }
+    <p class="muted">
+      {{ T.F.TASK.REPLAN.PREVIOUS_PLAN | translate }}:
+      @if (task.dueWithTime) {
+        {{ task.dueWithTime | date: 'short' }}
+      } @else {
+        {{ task.dueDay | date: 'mediumDate' }}
+      }
+    </p>
+    @if (task.issueId) {
+      <p class="muted">{{ task.issueId }}</p>
+    }
+    @if (task.deadlineWithTime || task.deadlineDay) {
+      <p class="deadline">
+        {{ T.F.TASK.REPLAN.DEADLINE | translate }}:
+        @if (task.deadlineWithTime) {
+          {{ task.deadlineWithTime | date: 'short' }}
+        } @else {
+          {{ task.deadlineDay | date: 'mediumDate' }}
+        }
+      </p>
+    }
+    @if (task.repeatCfgId) {
+      <p class="muted">{{ T.F.TASK.REPLAN.REPEATING | translate }}</p>
+    }
+    @if (task.timeSpent) {
+      <p class="muted">
+        {{ T.F.TASK.REPLAN.TRACKED | translate }}: {{ task.timeSpent | msToString }}
+      </p>
+    }
+    <div class="destinations">
+      @if (data.scope !== 'finish') {
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="choose(date.todayStr())"
+        >
+          {{ T.F.TASK.REPLAN.TODAY | translate }}
+        </button>
+      }
+      <button
+        mat-stroked-button
+        type="button"
+        (click)="choose(tomorrow())"
+      >
+        {{ T.F.TASK.REPLAN.TOMORROW | translate }}
+      </button>
+      <button
+        mat-stroked-button
+        type="button"
+        (click)="isPickingDate = !isPickingDate"
+      >
+        {{ T.F.TASK.REPLAN.PICK_DATE | translate }}
+      </button>
+      <button
+        mat-button
+        type="button"
+        (click)="choose(null)"
+      >
+        {{ T.F.TASK.REPLAN.UNSCHEDULED | translate }}
+      </button>
+    </div>
+    @if (isPickingDate) {
+      <div class="date-choice">
+        <date-picker-input
+          [(ngModel)]="pickedDate"
+          [min]="minimumDay"
+          [label]="T.F.TASK.REPLAN.NEW_DAY | translate"
+        />
+        <button
+          mat-button
+          type="button"
+          [disabled]="!pickedDate"
+          (click)="chooseDate()"
+        >
+          {{ T.F.TASK.REPLAN.USE_DATE | translate }}
+        </button>
+      </div>
+    }
+    @if (index() + 1 < data.tasks.length) {
+      <mat-checkbox [(ngModel)]="useForRemaining">{{
+        T.F.TASK.REPLAN.USE_REMAINING | translate
+      }}</mat-checkbox>
+    }
+  } @else {
+    <p>{{ T.F.TASK.REPLAN.READY | translate }}</p>
+    <ul class="review-list">
+      @for (task of data.tasks; track task.id) {
+        <li>
+          <span>{{ task.title }}</span
+          ><span>{{
+            choices().get(task.id)?.day || (T.F.TASK.REPLAN.UNSCHEDULED | translate)
+          }}</span>
+        </li>
+      }
+    </ul>
+    <button
+      mat-button
+      type="button"
+      (click)="index.set(0)"
+    >
+      {{ T.F.TASK.REPLAN.REVIEW_AGAIN | translate }}
+    </button>
+  }
+  @if (error()) {
+    <p
+      class="error"
+      role="alert"
+    >
+      {{ error() }}
+    </p>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button
+    mat-button
+    type="button"
+    (click)="close()"
+  >
+    {{ T.G.CANCEL | translate }}
+  </button>
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="!ready()"
+    (click)="apply()"
+  >
+    {{ T.F.TASK.REPLAN.APPLY | translate }} ({{ choices().size }})
+  </button>
+</mat-dialog-actions>

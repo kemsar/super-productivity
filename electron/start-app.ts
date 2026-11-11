@@ -5,6 +5,7 @@ import {
   App,
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
   ipcMain,
   powerMonitor,
@@ -32,6 +33,8 @@ import { getIsQuiting, setIsLocked } from './shared-state';
 import { evaluateGpuStartupGuard } from './gpu-startup-guard';
 import * as fs from 'fs';
 import { codexPlanningService } from './codex-planning.service';
+import { codexAgentRunService } from './codex-agent-run.service';
+import { evaluateElectronRuntimeVersion } from './electron-runtime-version-guard';
 
 const ICONS_FOLDER = __dirname + '/assets/icons/';
 const APP_DISPLAY_NAME = 'Super Productivity';
@@ -167,6 +170,36 @@ export const startApp = (): void => {
     const userDataPath = app.getPath('userData');
     app.setPath('userData', userDataPath);
     app.setName(APP_DISPLAY_NAME);
+  }
+
+  // Chromium does not guarantee that an older runtime can read a profile
+  // written by a newer one. In particular, an Electron downgrade can classify
+  // the file:// IndexedDB backing store as corrupt and delete it during
+  // recovery. Blocking before the first BrowserWindow prevents Chromium from
+  // opening application storage.
+  const runtimeDecision = evaluateElectronRuntimeVersion(
+    app.getPath('userData'),
+    process.versions.electron,
+  );
+  if (!runtimeDecision.allowLaunch) {
+    const previous = runtimeDecision.previousVersion ?? 'unknown';
+    const details =
+      runtimeDecision.reason === 'downgrade'
+        ? `This profile was last opened by Electron ${previous}, but this launcher is using ` +
+          `older Electron ${runtimeDecision.currentVersion}. Opening it could delete task data.`
+        : `The Electron runtime safety marker could not be validated (${runtimeDecision.reason}). Opening the app could put task data at risk.`;
+    const message =
+      `${details}\n\nLaunch has been stopped before the task database was opened. ` +
+      `Update the launcher/runtime and try again.\n\nMarker: ${runtimeDecision.markerPath}`;
+    electronLog.error('Blocked unsafe Electron launch', runtimeDecision);
+    dialog.showErrorBox('Super Productivity — Unsafe runtime blocked', message);
+    app.exit(1);
+    return;
+  }
+  if (runtimeDecision.reason === 'upgrade') {
+    log(
+      `Electron runtime upgraded safely (${runtimeDecision.previousVersion} -> ${runtimeDecision.currentVersion})`,
+    );
   }
 
   // Defense-in-depth against GPU init failures on confined Linux packages
@@ -477,6 +510,7 @@ export const startApp = (): void => {
     // isQuiting=true: all before-close IPC work is complete — safe to clean up.
     idleTimeHandler?.dispose();
     codexPlanningService.dispose();
+    codexAgentRunService.dispose();
     destroyTaskWidget();
     if (global.gc) {
       global.gc();

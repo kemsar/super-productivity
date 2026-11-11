@@ -164,6 +164,17 @@
     </button>
   }
 
+  @if (isAgentRunEligible()) {
+    <button
+      (click)="openAgentRun()"
+      mat-menu-item
+    >
+      <span class="menuItemLeft">
+        <mat-icon>smart_toy</mat-icon>
+        {{ T.F.PLANNER.CODEX.AGENT_RUN.RUN_WITH_CODEX | translate }}
+      </span>
+    </button>
+  }
   @if (!task.subTaskIds.length) {
     <button
       #estimateMenuTrigger="matMenuTrigger"

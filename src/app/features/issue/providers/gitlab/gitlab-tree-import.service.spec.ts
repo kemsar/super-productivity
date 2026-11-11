@@ -393,6 +393,46 @@ describe('GitlabTreeImportService', () => {
     expect(rootFolder?.id).toBe('existing-folder-id');
   });
 
+  it('adopts legacy-provider tasks for mappings saved by an earlier run', async () => {
+    apiSpy.getGroupSubgroups$.and.returnValue(of([]));
+    apiSpy.getGroupProjects$.and.returnValue(of([makeProject('mygroup/keep', 30)]));
+    taskServiceStub.getAllTasksForProject.and.resolveTo([
+      {
+        id: 'legacy-task',
+        issueType: 'GITLAB',
+        issueProviderId: 'legacy-project-provider',
+        issueId: 'mygroup/keep#42',
+        projectId: 'existing-sp-project',
+      },
+    ]);
+
+    await service.importTree(
+      makeCfg({
+        treeImportMapping: {
+          // eslint-disable-next-line @typescript-eslint/naming-convention
+          'mygroup/keep': {
+            spProjectId: 'existing-sp-project',
+            gitlabProjectId: 30,
+          },
+        },
+      }),
+      PARENT_PROVIDER_ID,
+    );
+
+    expect(taskServiceStub.getAllTasksForProject).toHaveBeenCalledWith(
+      'existing-sp-project',
+    );
+    const taskUpdate = dispatchedActions().find(
+      (action) => action.type === TaskSharedActions.updateTasks.type,
+    ) as ReturnType<typeof TaskSharedActions.updateTasks> | undefined;
+    expect(taskUpdate?.tasks).toEqual([
+      {
+        id: 'legacy-task',
+        changes: { issueProviderId: PARENT_PROVIDER_ID },
+      },
+    ]);
+  });
+
   it('skips archived projects', async () => {
     apiSpy.getGroupSubgroups$.and.returnValue(of([]));
     apiSpy.getGroupProjects$.and.returnValue(

@@ -20,13 +20,38 @@ Module._load = function (request, parent, isMain) {
 };
 
 const {
+  CHAT_TURN_TIMEOUT_MS,
+  codexPlanningService,
   validateCodexPlanningFeedbackRequest,
   validateCodexPlanningProposal,
   validateCodexPlanningRequest,
 } = require(modPath);
+
+test('workspace chat allows long-running connected-app reviews to finish', () => {
+  assert.equal(CHAT_TURN_TIMEOUT_MS, 8 * 60_000);
+});
+
+test('planning responds to server requests instead of leaving tools waiting forever', () => {
+  const sent = [];
+  const originalSend = codexPlanningService._send;
+  codexPlanningService._send = (message) => sent.push(message);
+  try {
+    codexPlanningService._handleLine(
+      JSON.stringify({
+        id: 'approval-1',
+        method: 'item/commandExecution/requestApproval',
+        params: { threadId: 'thread-1', turnId: 'turn-1' },
+      }),
+    );
+    assert.deepEqual(sent, [{ id: 'approval-1', result: { decision: 'decline' } }]);
+  } finally {
+    codexPlanningService._send = originalSend;
+  }
+});
 const {
   buildCodexChatPrompt,
   buildCodexChatResponseSchema,
+  codexPlanningModelFallbacks,
   buildCodexTurnOverrides,
   buildGeneralChatPrompt,
   buildCodexPlanningInput,
@@ -36,6 +61,7 @@ const {
   parseMcpServers,
   sanitizeCodexChatLocalContext,
   sanitizeCodexChatOptions,
+  unavailableCodexModelFromError,
   validateCodexChatSettings,
 } = require(path.resolve(__dirname, 'codex-chat.util.ts'));
 
@@ -98,6 +124,41 @@ const request = validateCodexPlanningRequest({
   days: [],
 });
 
+test('creating and refining a plan each completes with a single model turn', async () => {
+  const service = new codexPlanningService.constructor();
+  const calls = [];
+  service._ensureStarted = async () => undefined;
+  service._waitForHiveMemory = async () => undefined;
+  service._request = async (method) => {
+    if (method === 'account/read') return { account: { type: 'chatgpt' } };
+    if (method === 'thread/start') return { thread: { id: 'planning-1' } };
+    if (method === 'app/installed') return { apps: [] };
+    if (method === 'mcpServerStatus/list') return { data: [] };
+    return {};
+  };
+  service._runTurn = async (...args) => {
+    calls.push(args);
+    return JSON.stringify({
+      title: 'Plan',
+      summary: 'Brief',
+      recommendations: [],
+      taskUpdates: [],
+      taskDeletions: [],
+      suggestedTasks: [],
+      warnings: [],
+    });
+  };
+  const result = await service.createPlan(request);
+  assert.equal(calls.length, 1);
+  assert.equal(result.proposal.summary, 'Brief');
+  assert.equal(calls[0][2].properties.summary.type, 'string');
+  await service.refinePlan({
+    sessionId: result.sessionId,
+    feedback: 'Keep the afternoon free.',
+  });
+  assert.equal(calls.length, 2);
+});
+
 const localContext = sanitizeCodexChatLocalContext({
   capturedAt: '2026-09-22T12:00:00.000Z',
   projects: [{ id: 'relay-project', title: 'ODIN Relay' }],
@@ -115,6 +176,7 @@ const localContext = sanitizeCodexChatLocalContext({
       hasNotes: true,
       dueDay: null,
       dueWithTime: null,
+      repeatCfgId: null,
       issueType: 'GITLAB',
       issueId: '123',
       issueProviderId: 'gitlab-group',
@@ -132,6 +194,7 @@ const localContext = sanitizeCodexChatLocalContext({
       hasNotes: false,
       dueDay: null,
       dueWithTime: null,
+      repeatCfgId: null,
       issueType: 'GITLAB',
       issueId: '123',
       issueProviderId: 'gitlab-project',
@@ -350,6 +413,37 @@ test('task deletion proposals require trusted duplicate evidence and chat contex
   assert.deepEqual(validateCodexPlanningProposal(rawProposal, request).taskDeletions, []);
 });
 
+test('task deletion proposals reject repeating task occurrences', () => {
+  const repeatingContext = {
+    ...localContext,
+    tasks: localContext.tasks.map((task, index) => ({
+      ...task,
+      repeatCfgId: index === 0 ? 'administrative-time-repeat' : null,
+    })),
+  };
+  const proposal = validateCodexPlanningProposal(
+    {
+      title: 'Unsafe repeating-task cleanup',
+      summary: '',
+      recommendations: [],
+      taskUpdates: [],
+      taskDeletions: [
+        {
+          taskId: 'relay-task-1',
+          retainedTaskId: 'relay-task-2',
+          reason: 'Same GitLab issue.',
+        },
+      ],
+      suggestedTasks: [],
+      warnings: [],
+    },
+    { ...request, mode: 'today' },
+    repeatingContext,
+  );
+
+  assert.deepEqual(proposal.taskDeletions, []);
+});
+
 test('request validation treats an invalid ownership value as unknown', () => {
   const validated = validateCodexPlanningRequest({
     ...request,
@@ -442,7 +536,7 @@ test('workspace chat prompt includes fresh local context and safe tool guidance'
   );
 
   assert.match(prompt, /Current Super Productivity snapshot/);
-  assert.match(prompt, /Current local task catalog/);
+  assert.match(prompt, /Supplemental local evidence/);
   assert.match(prompt, /ODIN Relay/);
   assert.match(prompt, /Important task/);
   assert.match(prompt, /Outlook Calendar/);
@@ -452,6 +546,26 @@ test('workspace chat prompt includes fresh local context and safe tool guidance'
   assert.match(prompt, /GitKraken/);
   assert.match(prompt, /before cross-project prioritization/);
   assert.match(prompt, /explicit review/);
+});
+
+test('work inbox review asks a coordinator to parallelize bounded source research', () => {
+  const prompt = buildCodexChatPrompt(
+    'Review my work inbox.',
+    localContext,
+    true,
+    { ...request, horizon: 'month', mode: 'today' },
+    true,
+    true,
+    true,
+    ['Microsoft Outlook Calendar', 'Microsoft Outlook Email', 'Microsoft Teams'],
+    ['hive-memory'],
+    'work-inbox-review',
+  );
+
+  assert.match(prompt, /coordinating agent/);
+  assert.match(prompt, /child agents in parallel/);
+  assert.match(prompt, /do not rescan them through MCP/);
+  assert.match(prompt, /Do not let one unavailable or slow source block/);
 });
 
 test('workspace chat compacts large catalogs while retaining duplicate candidates', () => {
@@ -656,6 +770,42 @@ test('chat options come from the App Server catalog', () => {
       },
     },
   });
+});
+
+test('planning recognizes ChatGPT model entitlement failures and chooses catalog fallbacks', () => {
+  const error = new Error(
+    '{"type":"error","status":400,"error":{"message":"The \'gpt-6.1-sol\' model is not supported when using Codex with a ChatGPT account.","code":"model_not_found"}}',
+  );
+  assert.equal(unavailableCodexModelFromError(error), 'gpt-6.1-sol');
+  assert.equal(unavailableCodexModelFromError(new Error('Network unavailable')), null);
+
+  assert.deepEqual(
+    codexPlanningModelFallbacks(
+      {
+        models: [
+          {
+            id: 'gpt-6.1-sol',
+            displayName: 'GPT 6.1 Sol',
+            description: '',
+            isDefault: true,
+            defaultReasoningEffort: 'medium',
+            supportedReasoningEfforts: [],
+          },
+          {
+            id: 'gpt-compatible',
+            displayName: 'Compatible',
+            description: '',
+            isDefault: false,
+            defaultReasoningEffort: 'low',
+            supportedReasoningEfforts: [],
+          },
+        ],
+        modes: [],
+      },
+      new Set(['gpt-6.1-sol']),
+    ).map(({ id }) => id),
+    ['gpt-compatible'],
+  );
 });
 
 test('workspace chat detects Hive Memory in the App Server MCP inventory', () => {

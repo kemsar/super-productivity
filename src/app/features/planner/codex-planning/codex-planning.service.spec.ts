@@ -1,4 +1,5 @@
 import {
+  buildSafeDuplicateTaskDeletions,
   classifyPlanningTaskOwnership,
   toLocalScheduleTimestamp,
 } from './codex-planning.service';
@@ -15,6 +16,7 @@ import { Store } from '@ngrx/store';
 import { signal } from '@angular/core';
 import { CodexPlanningPortfolioService } from './codex-planning-portfolio.service';
 import { IssueService } from '../../issue/issue.service';
+import { getDbDateStr } from '../../../util/get-db-date-str';
 
 describe('toLocalScheduleTimestamp', () => {
   it('creates a local timestamp for a valid date and time', () => {
@@ -31,6 +33,100 @@ describe('toLocalScheduleTimestamp', () => {
   it('rejects invalid dates and times', () => {
     expect(toLocalScheduleTimestamp('2026-02-30', '09:30')).toBeNull();
     expect(toLocalScheduleTimestamp('2026-09-21', '24:00')).toBeNull();
+  });
+});
+
+describe('buildSafeDuplicateTaskDeletions', () => {
+  it('keeps the richest copy of an exact local duplicate', () => {
+    const base = {
+      title: 'Prepare release notes',
+      projectId: 'project-1',
+      created: 100,
+      timeSpent: 0,
+      isDone: false,
+    } as Task;
+
+    const deletions = buildSafeDuplicateTaskDeletions([
+      { ...base, id: 'empty-copy' },
+      {
+        ...base,
+        id: 'rich-copy',
+        notes: 'Keep the evidence',
+        timeSpent: 1_800_000,
+        subTaskIds: ['subtask-1'],
+      },
+    ]);
+
+    expect(deletions).toEqual([
+      jasmine.objectContaining({
+        taskId: 'empty-copy',
+        retainedTaskId: 'rich-copy',
+      }),
+    ]);
+  });
+
+  it('never treats repeating occurrences as duplicate tasks', () => {
+    const repeatingTask = {
+      title: '#4 Administrative Time',
+      projectId: 'project-1',
+      timeSpent: 0,
+      isDone: false,
+      issueType: 'GITLAB',
+      issueProviderId: 'gitlab-group',
+      issueId: 'group/team#4',
+      repeatCfgId: 'administrative-time-repeat',
+    } as Task;
+
+    expect(
+      buildSafeDuplicateTaskDeletions([
+        {
+          ...repeatingTask,
+          id: 'monday',
+          created: 100,
+          dueDay: '2026-10-06',
+        },
+        {
+          ...repeatingTask,
+          id: 'tuesday',
+          created: 200,
+          dueDay: '2026-10-07',
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('reconciles the same GitLab issue across replaced provider ids', () => {
+    const base = {
+      title: '#132 Validate Boulder Boomi event streams',
+      projectId: 'relay-project',
+      created: 100,
+      timeSpent: 0,
+      isDone: false,
+      issueType: 'GITLAB',
+      issueId: 'universityofcolorado/uis/eip/odin/odin-pipes#132',
+    } as Task;
+
+    const deletions = buildSafeDuplicateTaskDeletions([
+      {
+        ...base,
+        id: 'legacy-task',
+        issueProviderId: 'legacy-project-provider',
+        notes: 'Keep this context',
+      },
+      {
+        ...base,
+        id: 'group-import-copy',
+        issueProviderId: 'new-group-provider',
+        created: 200,
+      },
+    ]);
+
+    expect(deletions).toEqual([
+      jasmine.objectContaining({
+        taskId: 'group-import-copy',
+        retainedTaskId: 'legacy-task',
+      }),
+    ]);
   });
 });
 
@@ -120,16 +216,27 @@ describe('CodexPlanningService reviewed changes', () => {
           provide: ProjectService,
           useValue: { list$: of([{ id: 'project-1', title: 'Project' }]) },
         },
-        { provide: PlannerService, useValue: {} },
+        { provide: PlannerService, useValue: { getDayOnce$: () => of(undefined) } },
         {
           provide: DateService,
           useValue: {
-            todayStr: () => '2026-09-21',
+            todayStr: (date?: Date) => getDbDateStr(date ?? new Date(2026, 8, 21)),
+            getLogicalTodayDate: () => new Date(2026, 8, 21),
             getStartOfNextDayDiffMs: () => 0,
           },
         },
         { provide: GitlabApiService, useValue: {} },
-        { provide: CodexPlanningPortfolioService, useValue: {} },
+        {
+          provide: CodexPlanningPortfolioService,
+          useValue: {
+            buildPortfolio: async () => ({
+              refreshedAt: '',
+              workItems: [],
+              epics: [],
+              warnings: [],
+            }),
+          },
+        },
         { provide: IssueService, useValue: issueService },
         { provide: Store, useValue: store },
       ],
@@ -149,6 +256,29 @@ describe('CodexPlanningService reviewed changes', () => {
         timeSpentMinutes: 30,
       }),
     ]);
+  });
+
+  it('keeps replan targets ahead of the task cap while retaining pending workload and priority', async () => {
+    store.select.and.returnValue(of([]));
+    const base = tasks$.value[0];
+    tasks$.next(
+      Array.from({ length: 501 }, (_, index) => ({
+        ...base,
+        id: `task-${index}`,
+        title: `Task ${index}`,
+        priority: 'high' as const,
+      })),
+    );
+    const request = await service.buildRequest('week', '', false, 'today', ['task-500']);
+    expect(request.tasks.length).toBe(500);
+    expect(request.tasks[0].id).toBe('task-500');
+    expect(request.tasks[0].priority).toBe(3);
+    expect(request.tasks.some((task) => task.id === 'task-0')).toBeTrue();
+    expect(request.days.length).toBe(7);
+    expect(request.gitlabPortfolio.warnings.join(' ')).toContain(
+      '1 open local tasks were omitted',
+    );
+    expect(store.dispatch).not.toHaveBeenCalled();
   });
 
   it('does not apply the 500-task planning cap to the sidebar catalog', async () => {
@@ -208,6 +338,31 @@ describe('CodexPlanningService reviewed changes', () => {
     expect(taskService.update).not.toHaveBeenCalled();
   });
 
+  it('checks duplicate local links to the same GitLab issue only once', async () => {
+    tasks$.next([
+      {
+        ...tasks$.value[0],
+        issueType: 'GITLAB',
+        issueId: 'odin/relay#12',
+        issueProviderId: 'gitlab-1',
+      } as Task,
+      {
+        ...tasks$.value[0],
+        id: 'task-duplicate',
+        issueType: 'GITLAB',
+        issueId: 'odin/relay#12',
+        issueProviderId: 'gitlab-1',
+      } as Task,
+    ]);
+    issueService.getById.and.resolveTo({ state: 'closed' } as never);
+
+    const result = await service.reconcileClosedGitlabTasks();
+
+    expect(result).toEqual({ checked: 2, completed: 2, failed: 0 });
+    expect(issueService.getById).toHaveBeenCalledTimes(1);
+    expect(taskService.update).toHaveBeenCalledTimes(2);
+  });
+
   it('isolates GitLab reconciliation failures so the inbox review can continue', async () => {
     tasks$.next([
       {
@@ -251,6 +406,29 @@ describe('CodexPlanningService reviewed changes', () => {
       false,
       true,
     );
+  });
+
+  it('refuses to create an exact duplicate reviewed suggestion', async () => {
+    tasks$.next([
+      {
+        ...tasks$.value[0],
+        title: 'Email from Alex about release',
+        projectId: 'project-1',
+      } as Task,
+    ]);
+
+    await expectAsync(
+      service.createSuggestedTask({
+        title: '  email FROM alex   about release ',
+        description: 'Reviewed email context',
+        source: 'Outlook email',
+        reason: 'A response is requested.',
+        projectId: 'project-1',
+        timeEstimateMinutes: 15,
+        dueDay: null,
+      }),
+    ).toBeRejectedWithError(/matching open task already exists/i);
+    expect(taskService.add).not.toHaveBeenCalled();
   });
 
   it('applies only the reviewed Today task fields', async () => {
@@ -345,5 +523,41 @@ describe('CodexPlanningService reviewed changes', () => {
 
     expect(applied).toBe(1);
     expect(taskService.removeMultipleTasks).toHaveBeenCalledOnceWith(['duplicate']);
+  });
+
+  it('revalidates repeating tasks as ineligible immediately before deletion', async () => {
+    tasks$.next([
+      {
+        ...tasks$.value[0],
+        id: 'repeat-occurrence',
+        title: '#4 Administrative Time',
+        issueType: 'GITLAB',
+        issueId: 'group/team#4',
+        repeatCfgId: 'administrative-time-repeat',
+      } as Task,
+      {
+        ...tasks$.value[0],
+        id: 'retained',
+        title: '#4 Administrative Time',
+        issueType: 'GITLAB',
+        issueId: 'group/team#4',
+      } as Task,
+    ]);
+
+    const applied = await service.applyTaskDeletions([
+      {
+        taskId: 'repeat-occurrence',
+        taskTitle: '#4 Administrative Time',
+        retainedTaskId: 'retained',
+        retainedTaskTitle: '#4 Administrative Time',
+        reason: 'Same GitLab issue.',
+        timeSpentMinutes: 0,
+        hasNotes: false,
+        subTaskCount: 0,
+      },
+    ]);
+
+    expect(applied).toBe(0);
+    expect(taskService.removeMultipleTasks).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@ import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { DialogCodexPlanningComponent } from './dialog-codex-planning.component';
 import { CodexPlanningService } from './codex-planning.service';
 import { SnackService } from '../../../core/snack/snack.service';
+import { TranslateService } from '@ngx-translate/core';
 import {
   CodexPlanningApi,
   CodexPlanningProposal,
@@ -40,6 +41,7 @@ describe('DialogCodexPlanningComponent', () => {
       'refinePlan',
       'endSession',
       'cancel',
+      'onChatProgress',
     ]);
     codexApi.getStatus.and.resolveTo({
       available: true,
@@ -56,6 +58,7 @@ describe('DialogCodexPlanningComponent', () => {
     await TestBed.configureTestingModule({
       imports: [DialogCodexPlanningComponent],
       providers: [
+        { provide: TranslateService, useValue: { instant: (key: string) => key } },
         {
           provide: MatDialogRef,
           useValue: jasmine.createSpyObj('MatDialogRef', ['close']),
@@ -106,6 +109,8 @@ describe('DialogCodexPlanningComponent', () => {
       feedback: 'Keep Tuesday afternoon open.',
     });
     expect(component.proposal()).toEqual(revisedProposal);
+    expect(component.selectedTaskIds()).toEqual(new Set());
+    component.reviewChange(true);
     expect(component.selectedTaskIds()).toEqual(new Set(['task-1']));
     expect(component.conversation()).toEqual([
       { role: 'user', text: 'Keep Tuesday afternoon open.' },
@@ -156,8 +161,32 @@ describe('DialogCodexPlanningComponent', () => {
     component.selectedTaskIds.set(new Set());
     component.selectedDeletionTaskIds.set(new Set(['duplicate']));
 
-    await component.applyPlan();
+    await component.applyCleanup();
 
     expect(planningService.applyTaskDeletions).toHaveBeenCalledOnceWith([deletion]);
+    expect(planningService.applyRecommendations).not.toHaveBeenCalled();
+    expect(component.proposal()!.taskDeletions).toEqual([]);
+  });
+
+  it('keeps a skipped task unchanged and advances without selecting it', () => {
+    const component = TestBed.createComponent(
+      DialogCodexPlanningComponent,
+    ).componentInstance;
+    component.proposal.set(revisedProposal);
+    component.reviewChange(false);
+    expect(component.reviewIndex()).toBe(1);
+    expect(component.selectedChangeCount()).toBe(0);
+  });
+
+  it('does not apply unreviewed changes through the primary action', async () => {
+    const service = TestBed.inject(
+      CodexPlanningService,
+    ) as jasmine.SpyObj<CodexPlanningService>;
+    const component = TestBed.createComponent(
+      DialogCodexPlanningComponent,
+    ).componentInstance;
+    component.proposal.set(revisedProposal);
+    await component.applyPlan();
+    expect(service.applyRecommendations).not.toHaveBeenCalled();
   });
 });

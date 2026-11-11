@@ -26,8 +26,14 @@ import {
   toPayloadOnlyIpcListener,
 } from './shared-with-frontend/preload-api';
 import {
+  CodexAgentRunOverview,
+  CodexAgentRunPlanRequest,
+  CodexAgentRunState,
+  CodexAccountUsage,
   CodexChatRequest,
   CodexChatOptions,
+  CodexChatProgressUpdate,
+  CodexChatTokenUsage,
   CodexChatTurnResult,
   CodexPlanningFeedbackRequest,
   CodexPlanningRequest,
@@ -270,10 +276,40 @@ const ea: ElectronAPI = {
     endSession: (sessionId: string) =>
       _invoke(IPC.CODEX_PLANNING_END_SESSION, sessionId) as Promise<void>,
     getChatOptions: () => _invoke(IPC.CODEX_CHAT_OPTIONS) as Promise<CodexChatOptions>,
+    getAccountUsage: () =>
+      _invoke(IPC.CODEX_ACCOUNT_USAGE) as Promise<CodexAccountUsage | null>,
     sendChatMessage: (request: CodexChatRequest) =>
       _invoke(IPC.CODEX_CHAT_SEND_MESSAGE, request) as Promise<CodexChatTurnResult>,
+    onChatProgress: (listener: (progress: CodexChatProgressUpdate) => void) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        progress: CodexChatProgressUpdate,
+      ): void => listener(progress);
+      ipcRenderer.on(IPC.CODEX_CHAT_PROGRESS, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC.CODEX_CHAT_PROGRESS, handler);
+      };
+    },
+    onChatTokenUsage: (listener: (usage: CodexChatTokenUsage) => void) => {
+      ipcRenderer.on(IPC.CODEX_CHAT_TOKEN_USAGE, (_event, usage) => listener(usage));
+    },
     resetChat: () => _invoke(IPC.CODEX_CHAT_RESET) as Promise<void>,
-    cancel: () => _invoke(IPC.CODEX_PLANNING_CANCEL) as Promise<void>,
+    getAgentRuns: () =>
+      _invoke(IPC.CODEX_AGENT_RUN_LIST) as Promise<CodexAgentRunOverview>,
+    createAgentRunPlan: (request: CodexAgentRunPlanRequest) =>
+      _invoke(IPC.CODEX_AGENT_RUN_PLAN, request) as Promise<CodexAgentRunState>,
+    launchAgentRun: (runId: string) =>
+      _invoke(IPC.CODEX_AGENT_RUN_LAUNCH, runId) as Promise<CodexAgentRunState>,
+    cancelAgentRun: (runId: string) =>
+      _invoke(IPC.CODEX_AGENT_RUN_CANCEL, runId) as Promise<CodexAgentRunState>,
+    cancelAgentWorker: (runId: string, workerId: string) =>
+      _invoke(
+        IPC.CODEX_AGENT_WORKER_CANCEL,
+        runId,
+        workerId,
+      ) as Promise<CodexAgentRunState>,
+    cancel: (replanRequestId?: string) =>
+      _invoke(IPC.CODEX_PLANNING_CANCEL, replanRequestId) as Promise<void>,
   },
 
   // Plugin API

@@ -55,11 +55,88 @@ export class CodexChatComponent {
     );
   }
 
+  async openAgentRunCenter(): Promise<void> {
+    const { DialogAgentRunCenterComponent } =
+      await import('./agent-run-center/dialog-agent-run-center.component');
+    this._matDialog.open(DialogAgentRunCenterComponent, {
+      width: '1100px',
+      maxWidth: '96vw',
+      height: '92vh',
+      disableClose: true,
+    });
+  }
+
   onComposerKeydown(event: KeyboardEvent): void {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       void this.send();
     }
+  }
+
+  progressText(): string {
+    const progress = this.chat.progress();
+    if (!progress) return this._translateService.instant(T.F.PLANNER.CODEX.CHAT_WORKING);
+    const isInboxReview = this.chat.activeWorkflow() === 'work-inbox-review';
+    switch (progress.phase) {
+      case 'reconciling':
+        return this._translateService.instant(
+          T.F.PLANNER.CODEX.CHAT_PROGRESS_RECONCILING,
+        );
+      case 'preparing':
+        return this._translateService.instant(
+          isInboxReview
+            ? T.F.PLANNER.CODEX.CHAT_PROGRESS_PREPARING
+            : T.F.PLANNER.CODEX.CHAT_PROGRESS_PREPARING_GENERIC,
+        );
+      case 'source':
+        return this._translateService.instant(T.F.PLANNER.CODEX.CHAT_PROGRESS_SOURCE, {
+          source: progress.source ?? 'connected source',
+        });
+      case 'analyzing':
+        return this._translateService.instant(
+          isInboxReview
+            ? T.F.PLANNER.CODEX.CHAT_PROGRESS_ANALYZING
+            : T.F.PLANNER.CODEX.CHAT_PROGRESS_ANALYZING_GENERIC,
+        );
+      case 'writing':
+        return this._translateService.instant(
+          isInboxReview
+            ? T.F.PLANNER.CODEX.CHAT_PROGRESS_WRITING
+            : T.F.PLANNER.CODEX.CHAT_PROGRESS_WRITING_GENERIC,
+        );
+    }
+  }
+
+  formatTokens(tokens: number): string {
+    return new Intl.NumberFormat(undefined, {
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    }).format(tokens);
+  }
+
+  formatUsageWindow(minutes: number): string {
+    if (minutes === 300) {
+      return this._translateService.instant(T.F.PLANNER.CODEX.CHAT_USAGE_FIVE_HOUR);
+    }
+    if (minutes === 10_080) {
+      return this._translateService.instant(T.F.PLANNER.CODEX.CHAT_USAGE_WEEKLY);
+    }
+    const hours = Math.round(minutes / 60);
+    return this._translateService.instant(
+      hours >= 48
+        ? T.F.PLANNER.CODEX.CHAT_USAGE_DURATION_DAYS
+        : T.F.PLANNER.CODEX.CHAT_USAGE_DURATION_HOURS,
+      { count: hours >= 48 ? Math.round(hours / 24) : hours },
+    );
+  }
+
+  formatUsageReset(timestampSeconds: number): string {
+    return new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(timestampSeconds * 1000));
   }
 
   async reviewProposal(): Promise<void> {

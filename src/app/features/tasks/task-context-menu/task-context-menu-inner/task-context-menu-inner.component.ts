@@ -101,6 +101,11 @@ import { getWontDoChanges } from '../../util/is-wont-do-task';
 import { IssueSyncStateService } from '../../../issue/two-way-sync/issue-sync-state.service';
 import { PlainspaceHandoffService } from '../../../issue/providers/plainspace/plainspace-handoff.service';
 import { PlainspaceMember } from '../../../issue/providers/plainspace/plainspace-api.service';
+import type {
+  DialogAgentRunCenterComponent,
+  DialogAgentRunCenterData,
+} from '../../../codex-chat/agent-run-center/dialog-agent-run-center.component';
+import { isAgentRunEligibleTask } from '../../../codex-chat/agent-run-center/agent-run-center.service';
 
 @Component({
   selector: 'task-context-menu-inner',
@@ -172,6 +177,9 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
   isAdvancedControls = input<boolean>(false);
   todayList = toSignal(this._store.select(selectTodayTaskIds), { initialValue: [] });
   isOnTodayList = computed(() => this.task && this.todayList().includes(this.task.id));
+  isAgentRunEligible = computed(() =>
+    this.task ? isAgentRunEligibleTask(this.task) : false,
+  );
   readonly isTimeTrackingEnabled = computed(
     () => this._globalConfigService.appFeatures().isTimeTrackingEnabled,
   );
@@ -477,6 +485,21 @@ export class TaskContextMenuInnerComponent implements AfterViewInit, OnDestroy {
       entry.pluginId,
       entry.entryId,
       this.task.id,
+    );
+  }
+
+  async openAgentRun(): Promise<void> {
+    const { DialogAgentRunCenterComponent } =
+      await import('../../../codex-chat/agent-run-center/dialog-agent-run-center.component');
+    this._matDialog.open<DialogAgentRunCenterComponent, DialogAgentRunCenterData>(
+      DialogAgentRunCenterComponent,
+      {
+        autoFocus: false,
+        width: '1100px',
+        maxWidth: '96vw',
+        height: '92vh',
+        data: { taskIds: [this.task.id], source: 'task' },
+      },
     );
   }
 

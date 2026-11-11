@@ -20,6 +20,17 @@
       >{{ T.F.TASK.MULTI_SELECT.SELECTED_COUNT | translate: { count: count() } }}</span
     >
     <span class="spacer"></span>
+    @if (canOpenAgentRun()) {
+      <button
+        class="agent-run-btn"
+        mat-stroked-button
+        type="button"
+        (click)="openAgentRun()"
+      >
+        <mat-icon>smart_toy</mat-icon>
+        {{ T.F.PLANNER.CODEX.AGENT_RUN.RUN_SELECTED | translate }}
+      </button>
+    }
     <button
       #actionsTrigger="matMenuTrigger"
       [matMenuTriggerFor]="bulkMenu"
@@ -51,6 +62,19 @@
   <div class="menu-title">
     {{ tasksTitleKey() | translate: { count: count() } }}
   </div>
+
+  @if (canOpenAgentRun()) {
+    <button
+      (click)="openAgentRun()"
+      mat-menu-item
+    >
+      <span class="menuItemLeft">
+        <mat-icon>smart_toy</mat-icon>
+        {{ T.F.PLANNER.CODEX.AGENT_RUN.RUN_SELECTED | translate }}
+      </span>
+    </button>
+    <mat-divider></mat-divider>
+  }
 
   <button
     (click)="bulk.openScheduleDialog()"

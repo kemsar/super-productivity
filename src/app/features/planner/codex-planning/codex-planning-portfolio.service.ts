@@ -23,7 +23,9 @@ const MAX_WORK_ITEMS = 500;
 const MAX_EPICS = 100;
 const MAX_DESCRIPTION_LENGTH = 2_000;
 const MAX_RELATIONSHIP_LOOKUPS = 40;
-const RELATIONSHIP_CONCURRENCY = 4;
+const RELATIONSHIP_CONCURRENCY = 8;
+const PROVIDER_CACHE_MS = 5 * 60_000;
+const RELATIONSHIP_CACHE_MS = 15 * 60_000;
 
 interface ProviderPortfolioResult {
   provider: IssueProviderGitlab;
@@ -105,6 +107,18 @@ const priorityScore = (item: CodexPlanningGitlabWorkItemSnapshot): number => {
 export class CodexPlanningPortfolioService {
   private readonly _gitlabApi = inject(GitlabApiService);
   private readonly _gitlabGraphqlApi = inject(GitlabGraphqlApiService);
+  private readonly _providerCache = new Map<
+    string,
+    { expiresAt: number; result: ProviderPortfolioResult }
+  >();
+  private readonly _relationshipCache = new Map<
+    string,
+    {
+      expiresAt: number;
+      issueUpdatedAt: string;
+      relationships: CodexPlanningGitlabRelationshipSnapshot[];
+    }
+  >();
 
   async buildPortfolio(
     providers: ReadonlyArray<IssueProviderGitlab>,
@@ -115,7 +129,7 @@ export class CodexPlanningPortfolioService {
       (provider) => provider.isEnabled && !!provider.token,
     );
     const providerResults = await Promise.all(
-      enabledProviders.map((provider) => this._loadProvider(provider)),
+      enabledProviders.map((provider) => this._loadProviderCached(provider)),
     );
     const tasksByIssue = new Map(
       tasks
@@ -211,14 +225,35 @@ export class CodexPlanningPortfolioService {
     provider: IssueProviderGitlab,
   ): Promise<ProviderPortfolioResult> {
     const warnings: string[] = [];
-    const issues = await firstValueFrom(
-      this._gitlabApi.getPlanningIssues$(provider),
-    ).catch(() => {
-      warnings.push(`Could not load open work items from ${providerLabel(provider)}.`);
-      return [];
-    });
-    const epics = await this._loadEpics(provider, warnings);
+    const [issues, epics] = await Promise.all([
+      firstValueFrom(this._gitlabApi.getPlanningIssues$(provider)).catch(() => {
+        warnings.push(`Could not load open work items from ${providerLabel(provider)}.`);
+        return [];
+      }),
+      this._loadEpics(provider, warnings),
+    ]);
     return { provider, issues, epics, warnings };
+  }
+
+  private async _loadProviderCached(
+    provider: IssueProviderGitlab,
+  ): Promise<ProviderPortfolioResult> {
+    const cacheKey = JSON.stringify([
+      provider.id,
+      provider.sourceMode,
+      provider.group,
+      provider.project,
+    ]);
+    const cached = this._providerCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { ...cached.result, provider };
+    }
+    const result = await this._loadProvider(provider);
+    this._providerCache.set(cacheKey, {
+      expiresAt: Date.now() + PROVIDER_CACHE_MS,
+      result,
+    });
+    return result;
   }
 
   private async _loadEpics(
@@ -276,14 +311,28 @@ export class CodexPlanningPortfolioService {
     }>,
   ): Promise<void> {
     const candidates = entries.slice(0, MAX_RELATIONSHIP_LOOKUPS);
-    for (let index = 0; index < candidates.length; index += RELATIONSHIP_CONCURRENCY) {
-      const batch = candidates.slice(index, index + RELATIONSHIP_CONCURRENCY);
+    const now = Date.now();
+    const uncached = candidates.filter(({ item }) => {
+      const cached = this._relationshipCache.get(item.url);
+      if (cached && cached.expiresAt > now && cached.issueUpdatedAt === item.updatedAt) {
+        item.relationships = cached.relationships;
+        return false;
+      }
+      return true;
+    });
+    for (let index = 0; index < uncached.length; index += RELATIONSHIP_CONCURRENCY) {
+      const batch = uncached.slice(index, index + RELATIONSHIP_CONCURRENCY);
       await Promise.all(
         batch.map(async ({ item, provider }) => {
           const links = await firstValueFrom(
             this._gitlabApi.getIssueLinks$(item.ref, provider),
           ).catch(() => []);
           item.relationships = links.map(relationshipSnapshot);
+          this._relationshipCache.set(item.url, {
+            expiresAt: Date.now() + RELATIONSHIP_CACHE_MS,
+            issueUpdatedAt: item.updatedAt,
+            relationships: item.relationships,
+          });
         }),
       );
     }

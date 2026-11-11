@@ -85,5 +85,11 @@ describe('CodexPlanningPortfolioService', () => {
     expect(api.getPlanningIssues$).toHaveBeenCalledWith(provider);
     expect(graphqlApi.getGroupEpicWorkItems$).toHaveBeenCalledWith('odin', provider);
     expect(api.getGroupEpics$).not.toHaveBeenCalled();
+
+    await service.buildPortfolio([provider], [], new Map([['gitlab-1', 'Kevin']]));
+
+    expect(api.getPlanningIssues$).toHaveBeenCalledTimes(1);
+    expect(graphqlApi.getGroupEpicWorkItems$).toHaveBeenCalledTimes(1);
+    expect(api.getIssueLinks$).toHaveBeenCalledTimes(1);
   });
 });

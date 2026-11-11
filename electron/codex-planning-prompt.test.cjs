@@ -22,8 +22,10 @@ const request = {
   days: [],
   gitlabPortfolio: {
     refreshedAt: '2026-09-22T12:00:00.000Z',
-    workItems: [{ ref: 'odin/auth#1', title: 'Rotate keys' }],
-    epics: [{ ref: '&12', title: 'Authentication' }],
+    workItems: [
+      { ref: 'odin/auth#1', title: 'Rotate keys', description: '', milestone: null },
+    ],
+    epics: [{ ref: '&12', title: 'Authentication', description: '' }],
     warnings: [],
   },
 };

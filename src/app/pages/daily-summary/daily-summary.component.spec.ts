@@ -134,6 +134,20 @@ describe('DailySummaryComponent', () => {
   });
 
   describe('finishDay()', () => {
+    it('keeps the day open when unfinished-task review is cancelled', async () => {
+      const before = jasmine.createSpy('before');
+      const archive = jasmine.createSpy('archive');
+      const receiver = {
+        isForToday: true,
+        replan: { open: jasmine.createSpy('review').and.resolveTo(false) },
+        _beforeFinishDayService: { executeActions: before },
+        _moveDoneToArchive: archive,
+      } as unknown as DailySummaryComponent;
+      await DailySummaryComponent.prototype.finishDay.call(receiver);
+      expect(receiver.replan.open).toHaveBeenCalledWith('finish');
+      expect(before).not.toHaveBeenCalled();
+      expect(archive).not.toHaveBeenCalled();
+    });
     it('should wait for sync to complete before archiving tasks', async () => {
       const syncDone$ = new Subject<void>();
       const callOrder: string[] = [];
@@ -149,6 +163,7 @@ describe('DailySummaryComponent', () => {
       });
 
       const receiver = {
+        replan: { open: jasmine.createSpy('replan').and.resolveTo(true) },
         _beforeFinishDayService: {
           executeActions: jasmine.createSpy('executeActions').and.callFake(() => {
             callOrder.push('before');
@@ -168,6 +183,7 @@ describe('DailySummaryComponent', () => {
 
       const finishPromise = DailySummaryComponent.prototype.finishDay.call(receiver);
       await Promise.resolve();
+      await Promise.resolve();
 
       expect(moveDoneToArchive).not.toHaveBeenCalled();
       expect(callOrder).toEqual(['before']);
@@ -185,6 +201,7 @@ describe('DailySummaryComponent', () => {
         .and.resolveTo(undefined);
       const snackOpen = jasmine.createSpy('snackOpen');
       const receiver = {
+        replan: { open: jasmine.createSpy('replan').and.resolveTo(true) },
         _beforeFinishDayService: {
           executeActions: jasmine
             .createSpy('executeActions')

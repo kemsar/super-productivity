@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import {
   MAT_DIALOG_DATA,
   MatDialog,
@@ -14,9 +21,10 @@ import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 import { MatProgressSpinner } from '@angular/material/progress-spinner';
 import { FormsModule } from '@angular/forms';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import {
   CodexPlanningHorizon,
+  CodexChatProgressUpdate,
   CodexPlanningMode,
   CodexPlanningProjectSnapshot,
   CodexPlanningProposal,
@@ -32,6 +40,7 @@ import {
   DialogCodexSuggestedTaskData,
 } from './dialog-codex-suggested-task.component';
 import { CodexMessageContentComponent } from '../../codex-chat/codex-message-content/codex-message-content.component';
+import { TaskReplanButtonComponent } from '../../tasks/task-replan/task-replan-button.component';
 
 export interface DialogCodexPlanningData {
   mode?: CodexPlanningMode;
@@ -51,6 +60,7 @@ interface PlanningConversationMessage {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     FormsModule,
+    TaskReplanButtonComponent,
     MatButton,
     MatButtonToggle,
     MatButtonToggleGroup,
@@ -79,16 +89,41 @@ export class DialogCodexPlanningComponent {
   readonly T = T;
   readonly status = signal<CodexPlanningStatus | null>(null);
   readonly isLoading = signal(false);
+  readonly progress = signal<CodexChatProgressUpdate | null>(null);
+  private readonly _translate = inject(TranslateService);
+  readonly progressText = computed(() => {
+    const progress = this.progress();
+    const keys = T.F.PLANNER.CODEX;
+    if (progress?.phase === 'source')
+      return this._translate.instant(keys.CHAT_PROGRESS_SOURCE, {
+        source: progress.source,
+      });
+    if (progress?.phase === 'writing')
+      return this._translate.instant(keys.CHAT_PROGRESS_WRITING_GENERIC);
+    if (progress?.phase === 'analyzing')
+      return this._translate.instant(keys.CHAT_PROGRESS_ANALYZING_GENERIC);
+    return this._translate.instant(keys.WORKING);
+  });
   readonly error = signal<string | null>(null);
   readonly proposal = signal<CodexPlanningProposal | null>(this._data?.proposal ?? null);
-  readonly selectedTaskIds = signal<ReadonlySet<string>>(
-    new Set(this._data?.proposal?.recommendations.map(({ taskId }) => taskId)),
+  readonly selectedTaskIds = signal<ReadonlySet<string>>(new Set());
+  readonly selectedUpdateTaskIds = signal<ReadonlySet<string>>(new Set());
+  readonly selectedDeletionTaskIds = signal<ReadonlySet<string>>(new Set());
+  readonly reviewIndex = signal(0);
+  readonly showAllChanges = signal(false);
+  readonly changeCount = computed(
+    () =>
+      (this.proposal()?.recommendations.length ?? 0) +
+      (this.proposal()?.taskUpdates.length ?? 0),
   );
-  readonly selectedUpdateTaskIds = signal<ReadonlySet<string>>(
-    new Set(this._data?.proposal?.taskUpdates.map(({ taskId }) => taskId)),
+  readonly selectedChangeCount = computed(
+    () => this.selectedTaskIds().size + this.selectedUpdateTaskIds().size,
   );
-  readonly selectedDeletionTaskIds = signal<ReadonlySet<string>>(
-    new Set(this._data?.proposal?.taskDeletions.map(({ taskId }) => taskId)),
+  readonly brief = computed(
+    () =>
+      this.proposal()
+        ?.summary.split(/\n\s*\n/)[0]
+        .slice(0, 300) ?? '',
   );
   readonly createdSuggestionKeys = signal<ReadonlySet<string>>(new Set());
   readonly availableProjects = signal<ReadonlyArray<CodexPlanningProjectSnapshot>>(
@@ -110,6 +145,12 @@ export class DialogCodexPlanningComponent {
   readonly isExternalProposal = this._data?.proposal !== undefined;
 
   constructor() {
+    const unsubscribe = window.ea.codexPlanning.onChatProgress?.((progress) => {
+      if (this.isLoading()) this.progress.set(progress);
+    });
+    inject(DestroyRef).onDestroy(() => {
+      if (unsubscribe) unsubscribe();
+    });
     void this.refreshStatus();
   }
 
@@ -134,6 +175,7 @@ export class DialogCodexPlanningComponent {
   }
 
   async createPlan(): Promise<void> {
+    this.progress.set(null);
     this.isLoading.set(true);
     this.error.set(null);
     this.proposal.set(null);
@@ -164,6 +206,7 @@ export class DialogCodexPlanningComponent {
   }
 
   async sendFeedback(): Promise<void> {
+    this.progress.set(null);
     const sessionId = this.sessionId();
     const feedback = this.feedback.trim();
     if (!sessionId || !feedback || this.isLoading()) {
@@ -236,6 +279,17 @@ export class DialogCodexPlanningComponent {
     this.selectedDeletionTaskIds.set(taskIds);
   }
 
+  reviewChange(include: boolean): void {
+    const proposal = this.proposal();
+    if (!proposal || this.isLoading()) return;
+    const index = this.reviewIndex();
+    const recommendation = proposal.recommendations[index];
+    const update = proposal.taskUpdates[index - proposal.recommendations.length];
+    if (recommendation) this.toggleTask(recommendation.taskId, include);
+    else if (update) this.toggleTaskUpdate(update.taskId, include);
+    this.reviewIndex.set(Math.min(index + 1, this.changeCount()));
+  }
+
   async reviewAndCreateTask(suggestion: CodexPlanningSuggestedTask): Promise<void> {
     const result = await firstValueFrom(
       this._matDialog
@@ -277,7 +331,7 @@ export class DialogCodexPlanningComponent {
 
   async applyPlan(): Promise<void> {
     const proposal = this.proposal();
-    if (!proposal) {
+    if (!proposal || this.isLoading() || !this.selectedChangeCount()) {
       return;
     }
     this.isLoading.set(true);
@@ -289,13 +343,9 @@ export class DialogCodexPlanningComponent {
       const selectedUpdates = proposal.taskUpdates.filter((update) =>
         this.selectedUpdateTaskIds().has(update.taskId),
       );
-      const selectedDeletions = proposal.taskDeletions.filter((deletion) =>
-        this.selectedDeletionTaskIds().has(deletion.taskId),
-      );
       const updated = await this._planningService.applyTaskUpdates(selectedUpdates);
       const scheduled = await this._planningService.applyRecommendations(selected);
-      const deleted = await this._planningService.applyTaskDeletions(selectedDeletions);
-      const applied = updated + scheduled + deleted;
+      const applied = updated + scheduled;
       if (applied) {
         this._snackService.open({
           msg: T.F.PLANNER.CODEX.APPLIED,
@@ -313,6 +363,42 @@ export class DialogCodexPlanningComponent {
     }
   }
 
+  async applyCleanup(): Promise<void> {
+    const proposal = this.proposal();
+    if (!proposal || !this.selectedDeletionTaskIds().size || this.isLoading()) return;
+    this.isLoading.set(true);
+    this.error.set(null);
+    const selected = proposal.taskDeletions.filter((deletion) =>
+      this.selectedDeletionTaskIds().has(deletion.taskId),
+    );
+    try {
+      const applied = await this._planningService.applyTaskDeletions(selected);
+      const removedIds = this.selectedDeletionTaskIds();
+      this._setProposal({
+        ...proposal,
+        recommendations: proposal.recommendations.filter(
+          (item) => !removedIds.has(item.taskId),
+        ),
+        taskUpdates: proposal.taskUpdates.filter((item) => !removedIds.has(item.taskId)),
+        taskDeletions: proposal.taskDeletions.filter(
+          (item) => !removedIds.has(item.taskId),
+        ),
+      });
+      this.selectedDeletionTaskIds.set(new Set());
+      this._snackService.open({
+        msg: T.F.PLANNER.CODEX.APPLIED,
+        translateParams: { count: applied },
+        type: 'SUCCESS',
+      });
+    } catch (error) {
+      this.error.set(
+        error instanceof Error ? error.message : 'Cleanup could not be applied.',
+      );
+    } finally {
+      this.isLoading.set(false);
+    }
+  }
+
   async cancelGeneration(): Promise<void> {
     await window.ea.codexPlanning.cancel();
     this.close();
@@ -324,16 +410,11 @@ export class DialogCodexPlanningComponent {
   }
 
   private _setProposal(proposal: CodexPlanningProposal): void {
+    this.reviewIndex.set(0);
     this.proposal.set(proposal);
-    this.selectedTaskIds.set(
-      new Set(proposal.recommendations.map((recommendation) => recommendation.taskId)),
-    );
-    this.selectedUpdateTaskIds.set(
-      new Set(proposal.taskUpdates.map((update) => update.taskId)),
-    );
-    this.selectedDeletionTaskIds.set(
-      new Set(proposal.taskDeletions.map((deletion) => deletion.taskId)),
-    );
+    this.selectedTaskIds.set(new Set());
+    this.selectedUpdateTaskIds.set(new Set());
+    this.selectedDeletionTaskIds.set(new Set());
   }
 
   private async _endSession(): Promise<void> {

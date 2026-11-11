@@ -283,6 +283,7 @@ export class IssueTwoWaySyncEffects {
           if (!isPushable) {
             // Nothing this effect would push.
             onDone?.(true);
+            return false;
           }
           // Recurring instances of issue-linked tasks (issue #17) share the
           // remote linkage with their template but must NOT push local edits
@@ -291,6 +292,7 @@ export class IssueTwoWaySyncEffects {
           // issue for every future recurrence. Poll-refresh in the other
           // direction still works.
           if (fullTask.repeatCfgId) {
+            onDone?.(true);
             return false;
           }
           return isPushable;

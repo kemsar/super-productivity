@@ -265,6 +265,9 @@
   },
   "cli": {
     "analytics": false,
+    "cache": {
+      "enabled": false
+    },
     "schematicCollections": ["@ngrx/schematics"]
   },
   "schematics": {

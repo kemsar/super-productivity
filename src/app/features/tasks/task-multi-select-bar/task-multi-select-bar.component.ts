@@ -43,6 +43,11 @@ import { getCommonProjectId } from '../task-bulk-action.util';
 import { KeyboardConfig } from '@sp/keyboard-config';
 import { isTouchActive } from '../../../util/input-intent';
 import { MenuTouchFixDirective } from '../task-context-menu/menu-touch-fix.directive';
+import type {
+  DialogAgentRunCenterComponent,
+  DialogAgentRunCenterData,
+} from '../../codex-chat/agent-run-center/dialog-agent-run-center.component';
+import { isAgentRunEligibleTask } from '../../codex-chat/agent-run-center/agent-run-center.service';
 
 const EMPTY_KB = {} as KeyboardConfig;
 
@@ -98,6 +103,15 @@ export class TaskMultiSelectBarComponent {
   readonly DEFAULT_PROJECT_ICON = DEFAULT_PROJECT_ICON;
 
   readonly count = this.multiSelect.count;
+  readonly agentRunTasks = computed(() =>
+    this.bulk.selectedTasks().filter(isAgentRunEligibleTask),
+  );
+  readonly canOpenAgentRun = computed(
+    () =>
+      this.count() > 0 &&
+      this.count() <= 8 &&
+      this.agentRunTasks().length === this.count(),
+  );
   readonly tasksTitleKey = computed(() =>
     getPluralKey(
       this._translateService,
@@ -169,6 +183,29 @@ export class TaskMultiSelectBarComponent {
 
   clear(): void {
     this.multiSelect.clear();
+  }
+
+  async openAgentRun(): Promise<void> {
+    if (!this.canOpenAgentRun()) {
+      return;
+    }
+    this._closeBulkMenu();
+    const taskIds = this.agentRunTasks().map((task) => task.id);
+    const { DialogAgentRunCenterComponent } =
+      await import('../../codex-chat/agent-run-center/dialog-agent-run-center.component');
+    this._matDialog.open<DialogAgentRunCenterComponent, DialogAgentRunCenterData>(
+      DialogAgentRunCenterComponent,
+      {
+        autoFocus: false,
+        width: '1100px',
+        maxWidth: '96vw',
+        height: '92vh',
+        data: {
+          taskIds,
+          source: 'selection',
+        },
+      },
+    );
   }
 
   /**
