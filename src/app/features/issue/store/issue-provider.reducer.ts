@@ -233,6 +233,8 @@ export const issueProviderReducer = createReducer(
         } as unknown as IssueProvider;
       }
 
+      // This fork retains its native GitLab integration and custom configuration.
+
       // Migrate pre-plugin NEXTCLOUD_DECK providers to plugin shape
       if (
         provider &&

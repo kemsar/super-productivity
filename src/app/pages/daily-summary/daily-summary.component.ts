@@ -75,6 +75,8 @@ import { unToggleCheckboxesInMarkdownTxt } from '../../util/untoggle-checkboxes-
 import { PlanTasksTomorrowComponent } from './plan-tasks-tomorrow/plan-tasks-tomorrow.component';
 import { TaskReplanService } from '../../features/tasks/task-replan/task-replan.service';
 import { TaskReplanButtonComponent } from '../../features/tasks/task-replan/task-replan-button.component';
+import { PlanTasksNextWeekComponent } from './plan-tasks-next-week/plan-tasks-next-week.component';
+import { isFinishWeekScope } from './finish-week.util';
 import {
   SimpleCounterSummaryItem,
   SimpleCounterSummaryItemComponent,
@@ -99,6 +101,7 @@ export const FINISH_DAY_FINAL_SYNC_TIMEOUT_MS = SYNC_WAIT_TIMEOUT_MS;
     MatTab,
     MatProgressSpinner,
     PlanTasksTomorrowComponent,
+    PlanTasksNextWeekComponent,
     MatButton,
     MatTooltip,
     AsyncPipe,
@@ -142,6 +145,11 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
   readonly isIncludeYesterday: boolean;
   selectedTabIndex: number = 0;
   isForToday: boolean = true;
+  // `?scope=week` lets people who review on the weekend open the week version
+  readonly isFinishWeek: boolean = isFinishWeekScope(
+    this._dateService.getLogicalTodayDate(),
+    this._activatedRoute.snapshot.queryParamMap.get('scope'),
+  );
 
   // TODO remove one?
   dayStr: string = this._dateService.todayStr();
@@ -170,13 +178,16 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
   simpleCounterSummaryItems: Signal<SimpleCounterSummaryItem[]> = computed(() => {
     return this._enabledSimpleCounters().map((sc) => ({
       ...sc,
-      streakDuration: getSimpleCounterStreakDuration(sc),
+      streakDuration: getSimpleCounterStreakDuration(
+        sc,
+        this._dateService.getStartOfNextDayDiffMs(),
+      ),
     }));
   });
 
   tasksWorkedOnOrDoneOrRepeatableFlat$: Observable<Task[]> = this.dayStr$.pipe(
     switchMap((dayStr) => this._getDailySummaryTasksFlat$(dayStr)),
-    shareReplay(1),
+    shareReplay({ bufferSize: 1, refCount: true }),
   );
 
   isArchiveLoaded = signal(false);
@@ -464,7 +475,9 @@ export class DailySummaryComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   private async _moveDoneToArchive(): Promise<void> {
-    const doneTasks = await this.workContextService.doneTasks$.pipe(take(1)).toPromise();
+    const doneTasks = await this.workContextService.doneTasksToArchive$
+      .pipe(take(1))
+      .toPromise();
     Log.log('[DailySummary] Moving done tasks to archive:', {
       count: doneTasks.length,
       taskIds: doneTasks.map((t) => t.id),

@@ -1,0 +1,31 @@
+:host {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.actions,
+.metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s);
+}
+.actions h3 {
+  flex: 1;
+}
+.metadata {
+  color: var(--text-color-muted);
+  font-size: var(--font-size-sm);
+}
+.thread {
+  border-top: 1px solid var(--divider-color);
+  padding: var(--s2) 0;
+}
+.note + .note {
+  margin-top: var(--s2);
+  padding-left: var(--s2);
+  border-left: 1px solid var(--divider-color);
+}
+mat-form-field {
+  display: block;
+  width: 100%;
+}

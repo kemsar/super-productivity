@@ -80,11 +80,11 @@ import { IS_ELECTRON } from '../../../app.constants';
 
       .panel-btn {
         position: relative;
-        transition: all 0.2s ease;
+        transition: all var(--transition-duration-m) ease;
         overflow: visible !important;
 
         .mat-icon {
-          transition: transform 0.2s ease;
+          transition: transform var(--transition-duration-m) ease;
           display: block;
         }
 

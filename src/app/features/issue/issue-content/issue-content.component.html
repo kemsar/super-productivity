@@ -84,7 +84,9 @@
         }
       </table>
 
-      @if (hasComments()) {
+      @if (cfg.issueType === 'GITLAB') {
+        <gitlab-issue-comments [task]="task()" />
+      } @else if (hasComments()) {
         <div>
           @if (isCollapsedIssueComments() && cfg.hasCollapsingComments) {
             <div style="text-align: center">

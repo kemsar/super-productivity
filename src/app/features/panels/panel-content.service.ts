@@ -13,7 +13,6 @@ export type PanelContentType =
   | 'TASK'
   | 'ADD_TASK_PANEL'
   | 'ISSUE_PANEL'
-  | 'TASK_VIEW_CUSTOMIZER_PANEL'
   | 'PLUGIN'
   | 'SCHEDULE_DAY_PANEL'
   | 'CODEX_CHAT';
@@ -47,7 +46,6 @@ export class PanelContentService {
     const {
       isShowNotes,
       isShowIssuePanel,
-      isShowTaskViewCustomizerPanel,
       isShowPluginPanel,
       isShowScheduleDayPanel,
       isShowCodexChatPanel,
@@ -55,7 +53,6 @@ export class PanelContentService {
 
     if (isShowNotes) return 'NOTES';
     if (isShowIssuePanel) return 'ISSUE_PANEL';
-    if (isShowTaskViewCustomizerPanel) return 'TASK_VIEW_CUSTOMIZER_PANEL';
     if (isShowPluginPanel) return 'PLUGIN';
     if (isShowScheduleDayPanel) return 'SCHEDULE_DAY_PANEL';
     if (isShowCodexChatPanel) return 'CODEX_CHAT';
@@ -70,7 +67,6 @@ export class PanelContentService {
     const {
       isShowNotes,
       isShowIssuePanel,
-      isShowTaskViewCustomizerPanel,
       isShowPluginPanel,
       isShowScheduleDayPanel,
       isShowCodexChatPanel,
@@ -79,7 +75,6 @@ export class PanelContentService {
       selectedTask ||
       isShowNotes ||
       isShowIssuePanel ||
-      isShowTaskViewCustomizerPanel ||
       isShowPluginPanel ||
       isShowScheduleDayPanel ||
       isShowCodexChatPanel

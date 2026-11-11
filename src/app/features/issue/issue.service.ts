@@ -62,7 +62,7 @@ import { CalendarIntegrationService } from '../calendar-integration/calendar-int
 import { Store } from '@ngrx/store';
 import { selectEnabledIssueProviders } from './store/issue-provider.selectors';
 import { getErrorTxt } from '../../util/get-error-text';
-import { getDbDateStr } from '../../util/get-db-date-str';
+import { DateService } from '../../core/date/date.service';
 import { TODAY_TAG } from '../tag/tag.const';
 import { getIssueAddTaskData } from './issue-add-task-data.util';
 import { GlobalProgressBarService } from '../../core-ui/global-progress-bar/global-progress-bar.service';
@@ -119,6 +119,7 @@ export class IssueService {
   private _recentCreations = inject(RecentIssueCreationsService);
   private _globalConfigService = inject(GlobalConfigService);
   private readonly _pendingIssueAdds = new Map<string, Promise<string | undefined>>();
+  private _dateService = inject(DateService);
 
   ISSUE_SERVICE_MAP: { [key: string]: IssueServiceInterface } = {
     [GITLAB_TYPE]: this._gitlabCommonInterfacesService,
@@ -352,7 +353,7 @@ export class IssueService {
     // Kept out of `issuesToAdd` so the import snack below still counts imports.
     const reactivationCandidates: IssueDataReduced[] = potentialIssuesToAdd.filter(
       (issue: IssueDataReduced): boolean =>
-        allExistingIssueIds.includes(String(issue.id)) &&
+        freshExistingIssueIds.has(String(issue.id)) &&
         isIssueAwaitingNextOccurrence(providerKey, issue),
     );
     if (reactivationCandidates.length) {
@@ -487,16 +488,7 @@ export class IssueService {
         taskCount: tasksIssueIdsByIssueProviderKey[providerKey].length,
         taskIds: tasksIssueIdsByIssueProviderKey[providerKey].map((t) => t.id),
       });
-      const pollingLabelParams = {
-        issueProviderName: this._getProviderName(providerKey),
-        issuesStr: this._translateService.instant(
-          this._getIssueStrings(providerKey).ISSUES_STR,
-        ),
-      };
-
-      this._globalProgressBarService.countUp('POLL', {
-        labelParams: pollingLabelParams,
-      });
+      this._globalProgressBarService.countUp();
 
       const service = this._getService(providerKey);
       if (!service) {
@@ -763,7 +755,7 @@ export class IssueService {
       // Default plan for today unless a precise time is provided by provider.
       // Skip when going to backlog — a backlog task that's also "due today"
       // shows up in the Today tab, defeating the point of the backlog.
-      ...(isAddToBacklog ? {} : { dueDay: getDbDateStr() }),
+      ...(isAddToBacklog ? {} : { dueDay: this._dateService.todayStr() }),
       ...additionalFromProviderIssueService,
       ...taskDefaults,
       ...additional,

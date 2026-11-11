@@ -3,11 +3,9 @@ import {
   hideAddTaskBar,
   hideIssuePanel,
   hideNonTaskSidePanelContent,
-  hideTaskViewCustomizerPanel,
   showAddTaskBar,
   toggleIssuePanel,
   toggleShowNotes,
-  toggleTaskViewCustomizerPanel,
   toggleScheduleDayPanel,
   hideScheduleDayPanel,
   toggleCodexChatPanel,
@@ -22,7 +20,6 @@ import {
   selectIsShowIssuePanel,
   selectIsShowNotes,
   selectIsShowPluginPanel,
-  selectIsShowTaskViewCustomizerPanel,
   selectIsShowScheduleDayPanel,
   selectIsShowCodexChatPanel,
 } from './store/layout.reducer';
@@ -106,11 +103,6 @@ export class LayoutService {
   readonly isShowNotes = toSignal(this._store$.pipe(select(selectIsShowNotes)), {
     initialValue: false,
   });
-
-  readonly isShowTaskViewCustomizerPanel = toSignal(
-    this._store$.pipe(select(selectIsShowTaskViewCustomizerPanel)),
-    { initialValue: false },
-  );
 
   readonly isShowIssuePanel = toSignal(this.isShowIssuePanel$, { initialValue: false });
 
@@ -346,14 +338,6 @@ export class LayoutService {
 
   hideAddTaskPanel(): void {
     this._store$.dispatch(hideIssuePanel());
-  }
-
-  toggleTaskViewCustomizerPanel(): void {
-    this._store$.dispatch(toggleTaskViewCustomizerPanel());
-  }
-
-  hideTaskViewCustomizerPanel(): void {
-    this._store$.dispatch(hideTaskViewCustomizerPanel());
   }
 
   focusSideNav(): void {

@@ -1,0 +1,120 @@
+<section>
+  <div class="actions">
+    <h3>{{ T.F.GITLAB.SIDEBAR_COMMENTS.TITLE | translate }}</h3>
+    <button
+      mat-button
+      type="button"
+      [disabled]="isLoading()"
+      (click)="refresh()"
+    >
+      {{ T.F.GITLAB.WORKSPACE.REFRESH | translate }}
+    </button>
+    <button
+      mat-stroked-button
+      type="button"
+      [disabled]="isPosting()"
+      (click)="compose()"
+    >
+      {{ T.F.GITLAB.SIDEBAR_COMMENTS.NEW | translate }}
+    </button>
+  </div>
+  @if (isLoading()) {
+    <p role="status">{{ T.F.GITLAB.SIDEBAR_COMMENTS.LOADING | translate }}</p>
+  }
+  @if (loadError()) {
+    <p role="alert">{{ T.F.GITLAB.SIDEBAR_COMMENTS.LOAD_ERROR | translate }}</p>
+  }
+  @if (threads().length > 5) {
+    <button
+      mat-button
+      type="button"
+      (click)="showEarlier.set(!showEarlier())"
+    >
+      {{
+        (showEarlier()
+          ? T.F.GITLAB.WORKSPACE.SHOW_LESS
+          : T.F.GITLAB.SIDEBAR_COMMENTS.EARLIER
+        ) | translate
+      }}
+    </button>
+  }
+  @for (thread of visibleThreads(); track thread.id) {
+    <article class="thread">
+      @for (note of thread.notes; track note.id) {
+        <div class="note">
+          <div class="metadata">
+            <strong>{{ note.author.name || note.author.username }}</strong
+            ><time>{{ note.created_at | date: 'short' }}</time>
+            @if (note.internal || note.confidential) {
+              <span>{{ T.F.GITLAB.WORKSPACE.INTERNAL_NOTE | translate }}</span>
+            }
+          </div>
+          <markdown [data]="note.body" />
+        </div>
+      }
+      <button
+        mat-button
+        type="button"
+        [disabled]="isPosting()"
+        (click)="compose(thread.id)"
+      >
+        {{ T.F.GITLAB.WORKSPACE.REPLY | translate }}
+      </button>
+    </article>
+  } @empty {
+    @if (!isLoading() && !loadError()) {
+      <p>{{ T.F.GITLAB.WORKSPACE.EMPTY_DISCUSSIONS | translate }}</p>
+    }
+  }
+  @if (editorOpen()) {
+    <form
+      (ngSubmit)="post()"
+      (keydown.control.enter)="$event.preventDefault(); post()"
+      (keydown.meta.enter)="$event.preventDefault(); post()"
+    >
+      <mat-form-field>
+        <mat-label>{{
+          (replyTo()
+            ? T.F.GITLAB.WORKSPACE.REPLY_PLACEHOLDER
+            : T.F.GITLAB.SIDEBAR_COMMENTS.NEW
+          ) | translate
+        }}</mat-label>
+        <textarea
+          #editor
+          matInput
+          name="comment"
+          rows="4"
+          [ngModel]="draft()"
+          (ngModelChange)="setDraft($event)"
+          [disabled]="isPosting()"
+        ></textarea>
+      </mat-form-field>
+      @if (postError()) {
+        <p role="alert">{{ T.F.GITLAB.SIDEBAR_COMMENTS.POST_ERROR | translate }}</p>
+      }
+      <div class="actions">
+        <button
+          mat-flat-button
+          color="primary"
+          type="submit"
+          [disabled]="isPosting() || !draft().trim()"
+        >
+          {{
+            (isPosting()
+              ? T.F.GITLAB.SIDEBAR_COMMENTS.POSTING
+              : T.F.GITLAB.SIDEBAR_COMMENTS.POST
+            ) | translate
+          }}
+        </button>
+        <button
+          mat-button
+          type="button"
+          [disabled]="isPosting()"
+          (click)="editorOpen.set(false)"
+        >
+          {{ T.G.CANCEL | translate }}
+        </button>
+      </div>
+    </form>
+  }
+</section>

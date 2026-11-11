@@ -319,6 +319,24 @@ describe('issueProviderReducer loadAllData migration', () => {
     });
   });
 
+  it('preserves native GitLab configuration on load, including tree mapping and sync settings', () => {
+    const provider = {
+      id: 'gl1',
+      issueProviderKey: 'GITLAB',
+      isEnabled: true,
+      project: 'group/repo',
+      token: 'fixture-token',
+      sourceMode: 'group',
+      treeImportMapping: { ['1']: { spProjectId: 'project1' } },
+      twoWaySync: { isDone: 'both' },
+    };
+    const state = issueProviderReducer(
+      issueProviderInitialState,
+      loadWith({ gl1: provider }),
+    );
+    expect(state.entities['gl1'] as unknown).toBe(provider);
+  });
+
   describe('NEXTCLOUD_DECK → nextcloud-deck-issue-provider', () => {
     const legacyDeck = {
       id: 'np1',

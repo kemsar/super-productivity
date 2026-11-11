@@ -164,7 +164,6 @@ export class RightPanelContentComponent implements OnDestroy {
     const {
       isShowNotes,
       isShowIssuePanel: isShowAddTaskPanel,
-      isShowTaskViewCustomizerPanel,
       isShowPluginPanel,
       isShowScheduleDayPanel,
       isShowCodexChatPanel,
@@ -184,7 +183,6 @@ export class RightPanelContentComponent implements OnDestroy {
         selectedTask ||
         isShowNotes ||
         isShowAddTaskPanel ||
-        isShowTaskViewCustomizerPanel ||
         isShowPluginPanel ||
         isShowScheduleDayPanel ||
         isShowCodexChatPanel
@@ -289,7 +287,6 @@ export class RightPanelContentComponent implements OnDestroy {
     this.taskService.setSelectedId(null);
     this.layoutService.hideNotes();
     this.layoutService.hideAddTaskPanel();
-    this.layoutService.hideTaskViewCustomizerPanel();
     this.layoutService.hideScheduleDayPanel();
     this.layoutService.hideCodexChatPanel();
     this.store.dispatch(hidePluginPanel());
