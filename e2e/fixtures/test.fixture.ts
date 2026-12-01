@@ -18,6 +18,7 @@ import {
 } from '../utils/runtime-errors';
 
 type TestFixtures = {
+  initialSystemTime: Date | undefined;
   workViewPage: WorkViewPage;
   projectPage: ProjectPage;
   taskPage: TaskPage;
@@ -34,6 +35,7 @@ type TestFixtures = {
 };
 
 export const test = base.extend<TestFixtures>({
+  initialSystemTime: [undefined, { option: true }],
   // Create isolated context for each test.
   // We use Playwright's merged `contextOptions` fixture so future option additions
   // propagate automatically instead of requiring this list to stay in sync by hand.
@@ -67,8 +69,11 @@ export const test = base.extend<TestFixtures>({
   },
 
   // Override page to use isolated context
-  page: async ({ isolatedContext }, use) => {
+  page: async ({ isolatedContext, initialSystemTime }, use) => {
     const page = await isolatedContext.newPage();
+    if (initialSystemTime) {
+      await page.clock.setSystemTime(initialSystemTime);
+    }
     // Page errors are uncaught JS exceptions in the app — almost always test-relevant.
     // Each error is logged via console.error as it arrives (so it stays visible even
     // when the test fails for another reason), then aggregated and thrown at teardown

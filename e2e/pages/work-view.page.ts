@@ -1,6 +1,7 @@
 import { Locator, Page } from '@playwright/test';
 import { BasePage } from './base.page';
 import { waitForAngularStability } from '../utils/waits';
+import { cssSelectors } from '../constants/selectors';
 
 export class WorkViewPage extends BasePage {
   readonly addTaskGlobalInput: Locator;
@@ -32,6 +33,19 @@ export class WorkViewPage extends BasePage {
       }
     } catch {
       // Loading screen might not appear at all - that's fine
+    }
+
+    // On a return visit, calm Today can already contain tasks behind its fold.
+    const todayToggle = this.page.locator(cssSelectors.CALM_TODAY_TASKS_TOGGLE);
+    await this.page.locator('task-list:visible').first().or(todayToggle).first().waitFor({
+      state: 'visible',
+      timeout: 15000,
+    });
+    if (
+      (await todayToggle.isVisible()) &&
+      (await todayToggle.getAttribute('aria-expanded')) === 'false'
+    ) {
+      await todayToggle.click();
     }
 
     // Wait for task list to be visible

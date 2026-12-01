@@ -2,6 +2,7 @@ import { Locator, Page } from 'playwright/test';
 
 import { expect, test } from '../../fixtures/test.fixture';
 import { WorkViewPage } from '../../pages/work-view.page';
+import { TaskPage } from '../../pages/task.page';
 
 test.describe('Task detail', () => {
   test.use({ locale: 'en-US', timezoneId: 'UTC' });
@@ -13,8 +14,8 @@ test.describe('Task detail', () => {
     await workViewPage.waitForTaskList();
 
     await workViewPage.addTask('task');
-    await page.getByText(/task/).first().hover();
-    await page.getByRole('button', { name: 'Show/hide task panel' }).click();
+    const taskPage = new TaskPage(page);
+    await taskPage.openTaskDetail(taskPage.getTaskByText('task').first());
   };
 
   const addAndOpenCompleteTask = async (
@@ -23,8 +24,9 @@ test.describe('Task detail', () => {
   ): Promise<void> => {
     await addAndOpenIncompleteTask(workViewPage, page);
 
-    await page.getByText(/task/).first().hover();
-    await page.getByRole('checkbox', { name: 'Toggle completion status' }).click();
+    const task = page.locator('task').first();
+    await task.hover();
+    await task.getByRole('checkbox', { name: 'Toggle completion status' }).click();
   };
 
   const findDateInfo = (page: Page, infoPrefix: string): Locator =>

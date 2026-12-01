@@ -79,6 +79,7 @@ export const cssSelectors = {
   PAGE_SETTINGS: '.page-settings',
   COLLAPSIBLE: 'collapsible',
   COLLAPSIBLE_HEADER: '.collapsible-header',
+  CALM_TODAY_TASKS_TOGGLE: 'work-view calm-today + collapsible > .collapsible-header',
 
   // ============================================================================
   // PROJECT SELECTORS

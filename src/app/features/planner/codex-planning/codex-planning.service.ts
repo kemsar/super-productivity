@@ -20,6 +20,7 @@ import { selectAll as selectAllIssueProviders } from '../../issue/store/issue-pr
 import { ProjectService } from '../../project/project.service';
 import { Task, TaskReminderOptionId } from '../../tasks/task.model';
 import { TaskService } from '../../tasks/task.service';
+import { TaskSchedulingService } from '../../tasks/task-scheduling.service';
 import { PlannerService } from '../planner.service';
 import { ScheduleItemType } from '../planner.model';
 import { PlannerActions } from '../store/planner.actions';
@@ -201,6 +202,7 @@ export interface CodexGitlabReconciliationResult {
 @Injectable({ providedIn: 'root' })
 export class CodexPlanningService {
   private readonly _taskService = inject(TaskService);
+  private readonly _taskSchedulingService = inject(TaskSchedulingService);
   private readonly _projectService = inject(ProjectService);
   private readonly _plannerService = inject(PlannerService);
   private readonly _dateService = inject(DateService);
@@ -485,7 +487,7 @@ export class CodexPlanningService {
         if (timestamp === null) {
           continue;
         }
-        this._taskService.scheduleTask(
+        this._taskSchedulingService.scheduleTask(
           task as Task,
           timestamp,
           TaskReminderOptionId.DoNotRemind,

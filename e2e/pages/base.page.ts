@@ -1,5 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { safeIsVisible } from '../utils/element-helpers';
+import { cssSelectors } from '../constants/selectors';
 
 export abstract class BasePage {
   protected page: Page;
@@ -189,16 +190,34 @@ export abstract class BasePage {
     // Check if a dialog appeared (e.g., create tag dialog)
     const dialogExists = await safeIsVisible(this.page.locator('mat-dialog-container'));
 
+    let reopenAddBar = false;
     if (!dialogExists && prefixedExpectedVisibleTitle !== null) {
       // Wait for task to be created - check for the specific task
       const maxWaitTime = 15000; // Increased from 10s to handle slow renders
       const expectedTask = this.page
         .locator('task')
         .filter({ hasText: prefixedExpectedVisibleTitle });
+      // Short syntax (`30m/1h`, `#tag`) changes the visible title, so also
+      // accept any new task row instead of waiting out the full timeout.
+      const newTaskRow = this.page.locator('task').nth(initialCount);
+      // The fork's calm Today view intentionally starts with its rows collapsed.
+      // Wait for creation, then reveal those rows through the normal UI.
+      const todayToggle = this.page.locator(cssSelectors.CALM_TODAY_TASKS_TOGGLE);
+      await expectedTask.or(newTaskRow).or(todayToggle).first().waitFor({
+        state: 'visible',
+        timeout: maxWaitTime,
+      });
+      if (
+        (await todayToggle.isVisible()) &&
+        (await todayToggle.getAttribute('aria-expanded')) === 'false'
+      ) {
+        await input.press('Escape');
+        await todayToggle.click();
+        reopenAddBar = skipClose;
+      }
 
       try {
-        // Primary: wait for the specific task to be visible
-        await expectedTask.first().waitFor({
+        await expectedTask.or(newTaskRow).first().waitFor({
           state: 'visible',
           timeout: maxWaitTime,
         });
@@ -220,7 +239,9 @@ export abstract class BasePage {
       }
     }
 
-    if (!skipClose) {
+    if (reopenAddBar) {
+      await this.page.locator('.tour-addBtn').click();
+    } else if (!skipClose) {
       // Close the add task bar by clicking the backdrop
       // Use force: true to bypass element coverage checks (overlays may cover backdrop)
       const backdropVisible = await safeIsVisible(this.backdrop);

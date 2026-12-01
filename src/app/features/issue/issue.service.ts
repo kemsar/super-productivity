@@ -27,6 +27,8 @@ import {
   PLAINSPACE_TYPE,
 } from './issue.const';
 import { TaskService } from '../tasks/task.service';
+import { TaskSchedulingService } from '../tasks/task-scheduling.service';
+import { TaskArchiveOrchestratorService } from '../tasks/task-archive-orchestrator.service';
 import { IssueTask, Task, TaskCopy } from '../tasks/task.model';
 import { GlobalConfigService } from '../config/global-config.service';
 import { DEFAULT_GLOBAL_CONFIG } from '../config/default-global-config.const';
@@ -59,6 +61,7 @@ import { _MISSING_PROJECT_ } from '../project/project.const';
 import { IssueProviderService } from './issue-provider.service';
 import { PendingRemoteIssueDeleteService } from './two-way-sync/pending-remote-issue-delete.service';
 import { CalendarIntegrationService } from '../calendar-integration/calendar-integration.service';
+import { getCalendarEventIdCandidates } from '../calendar-integration/get-calendar-event-id-candidates';
 import { Store } from '@ngrx/store';
 import { selectEnabledIssueProviders } from './store/issue-provider.selectors';
 import { getErrorTxt } from '../../util/get-error-text';
@@ -93,11 +96,31 @@ const isIssueAwaitingNextOccurrence = (
   !!(issue as PlainspaceIssue).isRecurring &&
   !(issue as PlainspaceIssue).isDone;
 
+interface AddTaskFromIssueOptions {
+  issueDataReduced: IssueDataReduced;
+  issueProviderId: string;
+  issueProviderKey: IssueProviderKey;
+  additional?: Partial<Task>;
+  isAddToBacklog?: boolean;
+  isForceDefaultProject?: boolean;
+  // Automatic (non-user-initiated) import — a background backlog poll or
+  // calendar auto-import. Such imports fire regardless of what the user is
+  // viewing, so they must not inherit the active context's tag (#8673).
+  isAutoImport?: boolean;
+}
+
 @Injectable({
   providedIn: 'root',
 })
 export class IssueService {
+  private _pendingCanonicalIssueAdds = new Map<string, Promise<string | undefined>>();
+  private _pendingIssueImports = new Map<
+    string,
+    { promise: Promise<string | undefined>; hasForegroundRequest: boolean }
+  >();
   private _taskService = inject(TaskService);
+  private _taskSchedulingService = inject(TaskSchedulingService);
+  private _taskArchiveOrchestrator = inject(TaskArchiveOrchestratorService);
   private _pendingRemoteIssueDelete = inject(PendingRemoteIssueDeleteService);
   private _jiraCommonInterfacesService = inject(JiraCommonInterfacesService);
   private _gitlabCommonInterfacesService = inject(GitlabCommonInterfacesService);
@@ -118,7 +141,6 @@ export class IssueService {
   private _pluginRegistry = inject(PluginIssueProviderRegistryService);
   private _recentCreations = inject(RecentIssueCreationsService);
   private _globalConfigService = inject(GlobalConfigService);
-  private readonly _pendingIssueAdds = new Map<string, Promise<string | undefined>>();
   private _dateService = inject(DateService);
 
   ISSUE_SERVICE_MAP: { [key: string]: IssueServiceInterface } = {
@@ -270,8 +292,8 @@ export class IssueService {
     return service.issueLink(issueId, issueProviderId);
   }
 
-  getPollInterval(providerKey: IssueProviderKey): number {
-    return this._getPollInterval(providerKey);
+  getPollInterval(providerKey: IssueProviderKey, provider?: IssueProvider): number {
+    return this._getPollInterval(providerKey, provider);
   }
 
   getMappedAttachments(
@@ -311,9 +333,10 @@ export class IssueService {
       });
     }
 
-    const allExistingIssueIds = (
-      await this._taskService.getAllIssueIdsForProviderEverywhere(issueProviderId)
-    ).map(String);
+    const allExistingIssueIds: string[] | number[] =
+      await this._taskArchiveOrchestrator.getAllIssueIdsForProviderEverywhere(
+        issueProviderId,
+      );
     // A task whose remote delete is still to come is no longer among them, but
     // its item is about to be deleted remotely: not new. Pending before the
     // request too, as a delete that completes while it is in flight leaves the
@@ -331,9 +354,11 @@ export class IssueService {
     // creation cache for remote POSTs whose local link has not landed yet.
     await new Promise((resolve) => setTimeout(resolve, 0));
     const freshExistingIssueIds = new Set(
-      (await this._taskService.getAllIssueIdsForProviderEverywhere(issueProviderId)).map(
-        String,
-      ),
+      (
+        await this._taskArchiveOrchestrator.getAllIssueIdsForProviderEverywhere(
+          issueProviderId,
+        )
+      ).map(String),
     );
     const issueIdsQueuedForImport = new Set<string>();
     const issuesToAdd: IssueDataReduced[] = potentialIssuesToAdd.filter(
@@ -519,32 +544,10 @@ export class IssueService {
           this._updateTaskFromPoll(update.task, update.taskChanges);
         }
 
-        if (updates.length === 1) {
-          this._snackService.open({
-            svgIco: this._getProviderIcon(providerKey),
-            msg: T.F.ISSUE.S.ISSUE_UPDATE_SINGLE,
-            translateParams: {
-              issueProviderName: this._getProviderName(providerKey),
-              issueStr: this._translateService.instant(
-                this._getIssueStrings(providerKey).ISSUE_STR,
-              ),
-              issueTitle: updates[0].taskChanges.title || updates[0].task.title,
-            },
-            taskId: updates[0].task.id,
-          });
-        } else if (updates.length > 1) {
-          this._snackService.open({
-            svgIco: this._getProviderIcon(providerKey),
-            msg: T.F.ISSUE.S.ISSUE_UPDATE_MULTIPLE,
-            translateParams: {
-              issueProviderName: this._getProviderName(providerKey),
-              issuesStr: this._translateService.instant(
-                this._getIssueStrings(providerKey).ISSUES_STR,
-              ),
-              nr: updates.length,
-            },
-          });
-        }
+        // Automatic polling stays quiet: an informational update snack would
+        // swallow a pending HTTP error in SnackService's trailing debounce or
+        // replace an already displayed error (including another provider's).
+        // Successful updates still reach the tasks and their issue panels.
       }
     }
 
@@ -553,64 +556,65 @@ export class IssueService {
     }
   }
 
-  async addTaskFromIssue({
-    issueDataReduced,
-    issueProviderId,
-    issueProviderKey,
-    additional = {},
-    isAddToBacklog = false,
-    isForceDefaultProject = false,
-    isAutoImport = false,
-  }: {
-    issueDataReduced: IssueDataReduced;
-    issueProviderId: string;
-    issueProviderKey: IssueProviderKey;
-    additional?: Partial<Task>;
-    isAddToBacklog?: boolean;
-    isForceDefaultProject?: boolean;
-    // Automatic (non-user-initiated) import — a background backlog poll or
-    // calendar auto-import. Such imports fire regardless of what the user is
-    // viewing, so they must not inherit the active context's tag (#8673).
-    isAutoImport?: boolean;
-  }): Promise<string | undefined> {
+  async addTaskFromIssue(options: AddTaskFromIssueOptions): Promise<string | undefined> {
+    const { issueDataReduced, issueProviderId } = options;
     if (!issueDataReduced || !issueDataReduced.id || !issueProviderId) {
       throw new Error('No issueData');
     }
+    const key = JSON.stringify([issueProviderId, String(issueDataReduced.id)]);
+    // Archive lookup is async: two clicks can both observe "not imported".
+    const pending = this._pendingIssueImports.get(key);
+    if (pending) {
+      // Let one foreground caller finish its planning/board action when a
+      // background import won. Further clicks must not repeat that completion.
+      if (!options.isAutoImport && !pending.hasForegroundRequest) {
+        pending.hasForegroundRequest = true;
+        return pending.promise;
+      }
+      return undefined;
+    }
+    const promise = this._addTaskFromIssue(options);
+    this._pendingIssueImports.set(key, {
+      promise,
+      hasForegroundRequest: !options.isAutoImport,
+    });
+    try {
+      return await promise;
+    } finally {
+      this._pendingIssueImports.delete(key);
+    }
+  }
 
+  private async _addTaskFromIssue(
+    options: AddTaskFromIssueOptions,
+  ): Promise<string | undefined> {
+    if (options.issueProviderKey !== GITLAB_TYPE) {
+      return this._addTaskFromIssueForCfg(options);
+    }
+    const { issueProviderId, issueProviderKey, issueDataReduced } = options;
     const providerCfg = await firstValueFrom(
       this._issueProviderService.getCfgOnce$(issueProviderId, issueProviderKey),
     );
     const issueId = String(issueDataReduced.id);
-    const gitlabCfg = providerCfg as Partial<GitlabCfg>;
-    const stableIssueId =
+    const stableId =
       issueProviderKey === GITLAB_TYPE
-        ? generateGitlabTaskIdForConfig(issueProviderId, issueId, gitlabCfg)
+        ? generateGitlabTaskIdForConfig(
+            issueProviderId,
+            issueId,
+            providerCfg as Partial<GitlabCfg>,
+          )
         : issueId;
-    const pendingAddKey = `${issueProviderKey}\0${issueProviderId}\0${stableIssueId}`;
-    const pendingAdd = this._pendingIssueAdds.get(pendingAddKey);
-    if (pendingAdd) {
-      return pendingAdd;
-    }
-
-    const addPromise = this._addTaskFromIssue({
-      issueDataReduced,
-      issueProviderId,
-      issueProviderKey,
-      additional,
-      isAddToBacklog,
-      isForceDefaultProject,
-      isAutoImport,
-      providerCfg,
-    }).finally(() => {
-      if (this._pendingIssueAdds.get(pendingAddKey) === addPromise) {
-        this._pendingIssueAdds.delete(pendingAddKey);
-      }
-    });
-    this._pendingIssueAdds.set(pendingAddKey, addPromise);
-    return addPromise;
+    const key = JSON.stringify([issueProviderId, stableId]);
+    const pending = this._pendingCanonicalIssueAdds.get(key);
+    if (pending) return pending;
+    const promise = this._addTaskFromIssueForCfg({ ...options, providerCfg }).finally(
+      () => this._pendingCanonicalIssueAdds.delete(key),
+    );
+    this._pendingCanonicalIssueAdds.set(key, promise);
+    return promise;
   }
 
-  private async _addTaskFromIssue({
+  private async _addTaskFromIssueForCfg({
     issueDataReduced,
     issueProviderId,
     issueProviderKey,
@@ -618,34 +622,33 @@ export class IssueService {
     isAddToBacklog = false,
     isForceDefaultProject = false,
     isAutoImport = false,
-    providerCfg,
-  }: {
-    issueDataReduced: IssueDataReduced;
-    issueProviderId: string;
-    issueProviderKey: IssueProviderKey;
-    additional?: Partial<Task>;
-    isAddToBacklog?: boolean;
-    isForceDefaultProject?: boolean;
-    isAutoImport?: boolean;
-    providerCfg: IssueProvider;
-  }): Promise<string | undefined> {
-    const issueIdCandidates = await getIssueIdCandidates(
-      this._taskService,
-      issueProviderKey,
-      issueProviderId,
-      issueDataReduced,
-      providerCfg,
-    );
+    providerCfg: preloadedCfg,
+  }: AddTaskFromIssueOptions & { providerCfg?: IssueProvider }): Promise<
+    string | undefined
+  > {
+    const issueIdCandidates =
+      issueProviderKey === GITLAB_TYPE
+        ? await getIssueIdCandidates(
+            this._taskArchiveOrchestrator,
+            issueProviderKey,
+            issueProviderId,
+            issueDataReduced,
+            preloadedCfg,
+          )
+        : issueProviderKey === ICAL_TYPE
+          ? getCalendarEventIdCandidates(issueDataReduced as ICalIssueReduced)
+          : undefined;
 
     if (
-      await adoptMappedGitlabTasksFromLegacyProvider(
-        this._taskService,
+      preloadedCfg &&
+      (await adoptMappedGitlabTasksFromLegacyProvider(
+        this._taskArchiveOrchestrator,
         issueProviderKey,
         issueProviderId,
         issueDataReduced.id.toString(),
         issueIdCandidates,
-        providerCfg,
-      )
+        preloadedCfg,
+      ))
     ) {
       return undefined;
     }
@@ -660,6 +663,12 @@ export class IssueService {
     ) {
       return undefined;
     }
+
+    const providerCfg =
+      preloadedCfg ??
+      (await firstValueFrom(
+        this._issueProviderService.getCfgOnce$(issueProviderId, issueProviderKey),
+      ));
 
     if (issueProviderKey === ICAL_TYPE) {
       additional = {
@@ -805,7 +814,7 @@ export class IssueService {
       // pushed to everyone in the Space. Other providers keep parsing.
       const isIgnoreShortSyntax = issueProviderKey === PLAINSPACE_TYPE;
       taskId = taskData.dueWithTime
-        ? await this._taskService.addAndSchedule(
+        ? await this._taskSchedulingService.addAndSchedule(
             title,
             taskData,
             taskData.dueWithTime,
@@ -896,11 +905,12 @@ export class IssueService {
     issueProviderId: string;
     issueProviderKey: IssueProviderKey;
   }): Promise<{ taskId: string; parentTaskId: string } | undefined> {
-    const parentTask = await this._taskService.checkForTaskWithIssueEverywhere(
-      issueParentId,
-      issueProviderKey,
-      issueProviderId,
-    );
+    const parentTask =
+      await this._taskArchiveOrchestrator.checkForTaskWithIssueEverywhere(
+        issueParentId,
+        issueProviderKey,
+        issueProviderId,
+      );
 
     // Archived parents cannot receive new sub-tasks (the reducer no-ops silently).
     // Fall through so the child is added as a top-level task instead.
@@ -933,7 +943,7 @@ export class IssueService {
     isBackgroundPoll: boolean,
   ): Promise<void> {
     for (const issue of issues) {
-      const res = await this._taskService.checkForTaskWithIssueEverywhere(
+      const res = await this._taskArchiveOrchestrator.checkForTaskWithIssueEverywhere(
         issue.id.toString(),
         providerKey,
         issueProviderId,
@@ -962,7 +972,7 @@ export class IssueService {
         ...subTask,
         remindAt: undefined,
       }));
-      this._taskService.restoreTask(task, subTasks);
+      this._taskArchiveOrchestrator.restoreTask(task, subTasks);
 
       // Background ('always'-mode) polls stay quiet, same as the import snack
       // above: the task reappearing in the project is the signal.
@@ -991,11 +1001,11 @@ export class IssueService {
     );
 
     let res: Awaited<
-      ReturnType<typeof this._taskService.checkForTaskWithIssueEverywhere>
+      ReturnType<typeof this._taskArchiveOrchestrator.checkForTaskWithIssueEverywhere>
     > | null = null;
     let matchedIssueId: string | undefined;
     for (const candidateId of idsToCheck) {
-      res = await this._taskService.checkForTaskWithIssueEverywhere(
+      res = await this._taskArchiveOrchestrator.checkForTaskWithIssueEverywhere(
         candidateId,
         issueType,
         issueProviderId,
@@ -1023,7 +1033,7 @@ export class IssueService {
     }
 
     if (res?.isFromArchive) {
-      this._taskService.restoreTask(res.task, res.subTasks || []);
+      this._taskArchiveOrchestrator.restoreTask(res.task, res.subTasks || []);
       this._snackService.open({
         ico: 'info',
         msg: T.F.TASK.S.FOUND_RESTORE_FROM_ARCHIVE,
@@ -1167,11 +1177,14 @@ export class IssueService {
     return ISSUE_STR_MAP[key] ?? DEFAULT_ISSUE_STRS;
   }
 
-  private _getPollInterval(key: IssueProviderKey): number {
+  private _getPollInterval(key: IssueProviderKey, provider?: IssueProvider): number {
     if (this._pluginRegistry.hasProvider(key)) {
       return this._pluginRegistry.getPollIntervalMs(key);
     }
     const service = this.ISSUE_SERVICE_MAP[key];
+    if (provider && service?.getPollIntervalForCfg) {
+      return service.getPollIntervalForCfg(provider as IssueIntegrationCfg);
+    }
     return service?.pollInterval ?? 0;
   }
 

@@ -38,7 +38,7 @@ import {
 import { GlobalConfigService } from '../../features/config/global-config.service';
 import { AppFeaturesConfig } from '../../features/config/global-config.model';
 import { SnackService } from '../../core/snack/snack.service';
-import { IS_DONATION_UI_RESTRICTED } from '../../app.constants';
+import { DOCS_URL, IS_DONATION_UI_RESTRICTED } from '../../app.constants';
 import { AllTasksCustomViewsService } from '../../features/all-tasks-view/all-tasks-custom-views.service';
 import { DIALOG_AUTO_FOCUS_TYPING } from '../../util/dialog-auto-focus';
 import { openBuildPluginDialog } from '../../plugins/ui/dialog-build-plugin/open-build-plugin-dialog';
@@ -123,6 +123,9 @@ export class MagicNavConfigService {
   private readonly isSearchEnabled = computed(
     () => this._configService.appFeatures().isSearchEnabled,
   );
+  readonly isHideNavTaskCount = computed(
+    () => this._configService.misc()?.isHideNavTaskCount ?? false,
+  );
   readonly areInitialTreesReady = computed(() => {
     const visibleProjects = this._visibleProjects();
     const tags = this._tags();
@@ -192,7 +195,6 @@ export class MagicNavConfigService {
             id: 'project-visibility',
             icon: 'visibility',
             tooltip: T.F.PROJECT_FOLDER.TOOLTIP_VISIBILITY,
-            action: () => this._openProjectVisibilityMenu(),
           },
           {
             id: 'add-project-folder',
@@ -283,7 +285,7 @@ export class MagicNavConfigService {
             id: 'help-online',
             label: T.MH.HM.GET_HELP_ONLINE,
             icon: 'help_center',
-            href: 'https://github.com/super-productivity/super-productivity/blob/master/README.md#question-how-to-use-it',
+            href: DOCS_URL,
           },
           {
             type: 'action',
@@ -661,11 +663,6 @@ export class MagicNavConfigService {
 
   private _startTour(tourId: TourId): void {
     void this._shepherdService.show(tourId);
-  }
-
-  private _openProjectVisibilityMenu(): void {
-    // Project visibility is handled by the nav-list component's additional buttons
-    // This method is called but the actual menu is rendered in the template
   }
 
   toggleProjectVisibility(projectId: string): void {

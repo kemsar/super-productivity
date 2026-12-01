@@ -1,4 +1,4 @@
-import { TaskService } from '../tasks/task.service';
+import { TaskArchiveOrchestratorService } from '../tasks/task-archive-orchestrator.service';
 import { GITLAB_TYPE, ICAL_TYPE } from './issue.const';
 import { IssueDataReduced, IssueProvider, IssueProviderKey } from './issue.model';
 import { getCalendarEventIdCandidates } from '../calendar-integration/get-calendar-event-id-candidates';
@@ -7,7 +7,7 @@ import { GitlabCfg } from './providers/gitlab/gitlab.model';
 import { findMovedGitlabIssueIdCandidates } from './providers/gitlab/generate-gitlab-task-id';
 
 export const getIssueIdCandidates = async (
-  taskService: TaskService,
+  taskArchive: TaskArchiveOrchestratorService,
   issueProviderKey: IssueProviderKey,
   issueProviderId: string,
   issueDataReduced: IssueDataReduced,
@@ -21,7 +21,7 @@ export const getIssueIdCandidates = async (
     const cfg = providerCfg as Partial<GitlabCfg>;
     if ((cfg.sourceMode ?? 'project') === 'project' && cfg.project) {
       const existingIds =
-        await taskService.getAllIssueIdsForProviderEverywhere(issueProviderId);
+        await taskArchive.getAllIssueIdsForProviderEverywhere(issueProviderId);
       return findMovedGitlabIssueIdCandidates(
         String(issueDataReduced.id),
         cfg.project,
@@ -34,7 +34,7 @@ export const getIssueIdCandidates = async (
 };
 
 export const adoptMappedGitlabTasksFromLegacyProvider = async (
-  taskService: TaskService,
+  taskArchive: TaskArchiveOrchestratorService,
   issueProviderKey: IssueProviderKey,
   issueProviderId: string,
   issueId: string,
@@ -52,7 +52,7 @@ export const adoptMappedGitlabTasksFromLegacyProvider = async (
   if (!mappedProjectId) return false;
 
   const candidateIds = new Set([issueId, ...(issueIdCandidates ?? [])]);
-  const matchingTasks = (await taskService.getAllTasksEverywhere()).filter(
+  const matchingTasks = (await taskArchive.getAllTasksEverywhere()).filter(
     (task) =>
       task.issueType === GITLAB_TYPE &&
       task.projectId === mappedProjectId &&
@@ -63,7 +63,7 @@ export const adoptMappedGitlabTasksFromLegacyProvider = async (
   let didUpdate = false;
   for (const task of matchingTasks) {
     if (task.issueProviderId !== issueProviderId || task.issueId !== issueId) {
-      await taskService.updateEverywhere(task.id, { issueProviderId, issueId });
+      await taskArchive.updateEverywhere(task.id, { issueProviderId, issueId });
       didUpdate = true;
     }
   }

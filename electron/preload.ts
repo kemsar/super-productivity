@@ -43,6 +43,8 @@ import {
   CodexPlanningLoginResult,
   CodexPlanningTurnResult,
 } from './shared-with-frontend/codex-planning.model';
+import { createOneShotApiConsumer } from './shared-with-frontend/one-shot-api-consumer';
+import { CertTrustElectronApi } from './shared-with-frontend/cert-trust-hosts';
 
 let pluginNodeExecutionApiConsumed = false;
 
@@ -54,6 +56,10 @@ const _invoke: (channel: IPCEventValue, ...args: unknown[]) => Promise<unknown> 
 ) => ipcRenderer.invoke(channel, ...args);
 
 const consumeJiraApi = createJiraPreloadApiConsumer(_invoke);
+const consumeCertTrustApi = createOneShotApiConsumer<CertTrustElectronApi>(() => ({
+  setTrustedHosts: (hosts) =>
+    _invoke('SET_CERT_TRUSTED_HOSTS', hosts).then(() => undefined),
+}));
 
 const ea: ElectronAPI = {
   on: (channel: string, listener: (...args: unknown[]) => void) => {
@@ -315,6 +321,7 @@ const ea: ElectronAPI = {
     cancel: (replanRequestId?: string) =>
       _invoke(IPC.CODEX_PLANNING_CANCEL, replanRequestId) as Promise<void>,
   },
+  consumeCertTrustApi: () => consumeCertTrustApi(),
 
   // Plugin API
   consumePluginNodeExecutionApi: () => {

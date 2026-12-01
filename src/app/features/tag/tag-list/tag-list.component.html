@@ -8,21 +8,10 @@
         ></tag>
       }
       @for (tag of tags(); track tag.id) {
-        @if (tag.id === projectId() && isProjectTagClickable()) {
-          <!-- preventDefault on mousedown keeps focus off the row: its focusin re-targets an open detail panel. openProject blurs instead. -->
-          <tag
-            class="project-tag"
-            [tag]="tag"
-            appearance="pill"
-            (mousedown)="$event.preventDefault()"
-            (click)="openProject($event, tag.id)"
-          ></tag>
-        } @else {
-          <tag
-            [tag]="tag"
-            appearance="pill"
-          ></tag>
-        }
+        <tag
+          [tag]="tag"
+          appearance="pill"
+        ></tag>
       }
     </div>
   </div>

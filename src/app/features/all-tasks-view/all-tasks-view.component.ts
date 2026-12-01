@@ -10,7 +10,6 @@ import {
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
-import { AsyncPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Store } from '@ngrx/store';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -95,7 +94,6 @@ const ALL_TASKS_FILTERS_EXPANDED_KEY = 'sp_all_tasks_filters_expanded_v1';
   selector: 'all-tasks-view',
   standalone: true,
   imports: [
-    AsyncPipe,
     FormsModule,
     TranslatePipe,
     MatCheckbox,

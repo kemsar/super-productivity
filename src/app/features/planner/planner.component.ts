@@ -18,6 +18,9 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { MatDialog } from '@angular/material/dialog';
 import { IS_ELECTRON } from '../../app.constants';
 import type { DialogCodexPlanningComponent } from './codex-planning/dialog-codex-planning.component';
+import { GlobalTrackingIntervalService } from '../../core/global-tracking-interval/global-tracking-interval.service';
+import { combineLatest } from 'rxjs';
+import { distinctUntilChanged, map } from 'rxjs/operators';
 
 @Component({
   selector: 'planner',
@@ -38,6 +41,7 @@ export class PlannerComponent {
   private _store = inject(Store);
   private _dateService = inject(DateService);
   private _plannerService = inject(PlannerService);
+  private _globalTrackingIntervalService = inject(GlobalTrackingIntervalService);
   layoutService = inject(LayoutService);
   private _matDialog = inject(MatDialog);
 
@@ -74,14 +78,22 @@ export class PlannerComponent {
   });
 
   constructor() {
-    this._store
-      .select(selectTaskFeatureState)
+    // Keyed on the ids array (its ref survives entity-only updates such as the
+    // per-second time-tracking tick) plus the logical day, the two inputs the
+    // cleanup reducer actually depends on.
+    combineLatest([
+      this._store.select(selectTaskFeatureState).pipe(
+        map((taskState) => taskState.ids as string[]),
+        distinctUntilChanged(),
+      ),
+      this._globalTrackingIntervalService.todayDateStr$,
+    ])
       .pipe(takeUntilDestroyed())
-      .subscribe((taskState) => {
+      .subscribe(([allTaskIds]) => {
         this._store.dispatch(
           PlannerActions.cleanupOldAndUndefinedPlannerTasks({
             today: this._dateService.todayStr(),
-            allTaskIds: taskState.ids as string[],
+            allTaskIds,
           }),
         );
       });

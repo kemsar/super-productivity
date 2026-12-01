@@ -8,6 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { BehaviorSubject, of } from 'rxjs';
 import { CodexPlanningService } from './codex-planning.service';
 import { TaskService } from '../../tasks/task.service';
+import { TaskSchedulingService } from '../../tasks/task-scheduling.service';
 import { ProjectService } from '../../project/project.service';
 import { PlannerService } from '../planner.service';
 import { DateService } from '../../../core/date/date.service';
@@ -199,7 +200,7 @@ describe('CodexPlanningService reviewed changes', () => {
     ]);
     taskService = jasmine.createSpyObj<TaskService>(
       'TaskService',
-      ['add', 'update', 'scheduleTask', 'removeMultipleTasks'],
+      ['add', 'update', 'removeMultipleTasks'],
       {
         allTasks$: tasks$.asObservable(),
         todayList: signal<string[]>([]),
@@ -212,6 +213,10 @@ describe('CodexPlanningService reviewed changes', () => {
       providers: [
         CodexPlanningService,
         { provide: TaskService, useValue: taskService },
+        {
+          provide: TaskSchedulingService,
+          useValue: { scheduleTask: jasmine.createSpy('scheduleTask') },
+        },
         {
           provide: ProjectService,
           useValue: { list$: of([{ id: 'project-1', title: 'Project' }]) },

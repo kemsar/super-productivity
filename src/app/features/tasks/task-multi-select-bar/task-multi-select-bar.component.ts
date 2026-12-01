@@ -28,7 +28,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { TranslateService, TranslateStore } from '@ngx-translate/core';
 import { getPluralKey } from '../../../util/get-plural-key';
 import { T } from '../../../t.const';
-import { TaskMultiSelectService } from '../task-multi-select.service';
+import { BulkSubmenu, TaskMultiSelectService } from '../task-multi-select.service';
 import { TaskBulkActionService } from '../task-bulk-action.service';
 import { TaskFocusService } from '../task-focus.service';
 import { ProjectService } from '../../project/project.service';
@@ -43,6 +43,7 @@ import { getCommonProjectId } from '../task-bulk-action.util';
 import { KeyboardConfig } from '@sp/keyboard-config';
 import { isTouchActive } from '../../../util/input-intent';
 import { MenuTouchFixDirective } from '../task-context-menu/menu-touch-fix.directive';
+// eslint-disable-next-line local-rules/no-sibling-feature-ui -- retained fork task-to-agent entry point
 import type {
   DialogAgentRunCenterComponent,
   DialogAgentRunCenterData,
@@ -147,6 +148,13 @@ export class TaskMultiSelectBarComponent {
   readonly menuPosition = signal<{ x: number; y: number }>({ x: 0, y: 0 });
   readonly positionedTrigger = viewChild('positionedTrigger', { read: MatMenuTrigger });
   readonly actionsTrigger = viewChild('actionsTrigger', { read: MatMenuTrigger });
+  private readonly _estimateTrigger = viewChild('estimateTrigger', {
+    read: MatMenuTrigger,
+  });
+  private readonly _tagTrigger = viewChild('tagTrigger', { read: MatMenuTrigger });
+  private readonly _projectTrigger = viewChild('projectTrigger', {
+    read: MatMenuTrigger,
+  });
 
   constructor() {
     // Lifecycle of the selection: it belongs to one view, so it clears on
@@ -174,8 +182,20 @@ export class TaskMultiSelectBarComponent {
       // Let the trigger element move to its new position first; a clear in
       // between (Esc) must not open an empty menu.
       setTimeout(() => {
-        if (this.multiSelect.isActive()) {
-          this.positionedTrigger()?.openMenu();
+        if (!this.multiSelect.isActive()) {
+          return;
+        }
+        this.positionedTrigger()?.openMenu();
+        // A submenu shortcut (tags, project, estimate) goes straight to that
+        // submenu, as it does for a single task. If the selection can't use it
+        // (no trigger rendered), the bulk menu stays open instead.
+        if (request.submenu) {
+          const submenuTriggers: Record<BulkSubmenu, MatMenuTrigger | undefined> = {
+            estimate: this._estimateTrigger(),
+            tags: this._tagTrigger(),
+            project: this._projectTrigger(),
+          };
+          submenuTriggers[request.submenu]?.openMenu();
         }
       });
     });
@@ -192,6 +212,7 @@ export class TaskMultiSelectBarComponent {
     this._closeBulkMenu();
     const taskIds = this.agentRunTasks().map((task) => task.id);
     const { DialogAgentRunCenterComponent } =
+      // eslint-disable-next-line local-rules/no-sibling-feature-ui -- retained fork task-to-agent entry point
       await import('../../codex-chat/agent-run-center/dialog-agent-run-center.component');
     this._matDialog.open<DialogAgentRunCenterComponent, DialogAgentRunCenterData>(
       DialogAgentRunCenterComponent,

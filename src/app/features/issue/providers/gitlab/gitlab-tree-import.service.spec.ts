@@ -8,6 +8,7 @@ import { GitlabApiService } from './gitlab-api/gitlab-api.service';
 import { ProjectService } from '../../../project/project.service';
 import { MenuTreeService } from '../../../menu-tree/menu-tree.service';
 import { TaskService } from '../../../tasks/task.service';
+import { TaskArchiveOrchestratorService } from '../../../tasks/task-archive-orchestrator.service';
 import { IssueProviderActions } from '../../store/issue-provider.actions';
 import { TaskSharedActions } from '../../../../root-store/meta/task-shared.actions';
 import { GitlabCfg } from './gitlab.model';
@@ -136,6 +137,7 @@ describe('GitlabTreeImportService', () => {
         { provide: MenuTreeService, useValue: menuTreeStub },
         { provide: Store, useValue: store },
         { provide: TaskService, useValue: taskServiceStub },
+        { provide: TaskArchiveOrchestratorService, useValue: taskServiceStub },
       ],
     });
     service = TestBed.inject(GitlabTreeImportService);

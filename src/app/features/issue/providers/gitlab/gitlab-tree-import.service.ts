@@ -23,6 +23,7 @@ import {
 import { IssueProviderActions } from '../../store/issue-provider.actions';
 import { IssueProviderGitlab } from '../../issue.model';
 import { TaskService } from '../../../tasks/task.service';
+import { TaskArchiveOrchestratorService } from '../../../tasks/task-archive-orchestrator.service';
 import { GITLAB_TYPE } from '../../issue.const';
 import { TaskSharedActions } from '../../../../root-store/meta/task-shared.actions';
 import { Task } from '../../../tasks/task.model';
@@ -51,6 +52,7 @@ export class GitlabTreeImportService {
   private readonly _menuTree = inject(MenuTreeService);
   private readonly _store = inject(Store);
   private readonly _taskService = inject(TaskService);
+  private readonly _taskArchiveOrchestrator = inject(TaskArchiveOrchestratorService);
 
   async importTree(
     cfg: GitlabCfg,
@@ -272,14 +274,15 @@ export class GitlabTreeImportService {
     if (linkedProjects.length === 0) return;
 
     const archivedTaskIds = new Set(
-      (await this._taskService.getArchivedTasks()).map((task) => task.id),
+      (await this._taskArchiveOrchestrator.getArchivedTasks()).map((task) => task.id),
     );
     const activeUpdates: Update<Task>[] = [];
     const archiveUpdates: Update<Task>[] = [];
     const seenTaskIds = new Set<string>();
 
     for (const [projectPath, spProjectId] of linkedProjects) {
-      const projectTasks = await this._taskService.getAllTasksForProject(spProjectId);
+      const projectTasks =
+        await this._taskArchiveOrchestrator.getAllTasksForProject(spProjectId);
 
       for (const task of projectTasks) {
         if (
@@ -308,7 +311,7 @@ export class GitlabTreeImportService {
       this._store.dispatch(TaskSharedActions.updateTasks({ tasks: activeUpdates }));
     }
     if (archiveUpdates.length > 0) {
-      await this._taskService.updateArchiveTasks(archiveUpdates);
+      await this._taskArchiveOrchestrator.updateArchiveTasks(archiveUpdates);
     }
     if (activeUpdates.length > 0 || archiveUpdates.length > 0) {
       await new Promise((r) => setTimeout(r, 0));
