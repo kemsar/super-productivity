@@ -418,7 +418,39 @@ export interface CodexAccountUsage {
   unlimitedCredits: boolean;
 }
 
+/** Transient comment research; never a task mutation or a posting instruction. */
+export interface CodexIssueCommentRequest {
+  requestId: string;
+  context: CodexPlanningRequest;
+  issue: {
+    taskId: string;
+    ref: string;
+    url: string;
+    title: string;
+    description: string;
+    comments: {
+      author: string;
+      body: string;
+      createdAt: string;
+      threadId: string;
+      internal: boolean;
+    }[];
+    replyTo: string | null;
+  };
+  existingDraft: string;
+  workEvidence: string[];
+  warnings: string[];
+}
+
+export interface CodexIssueCommentDraft {
+  comment: string;
+  rationale: string;
+  sources: { label: string; url: string | null }[];
+  warnings: string[];
+}
+
 export interface CodexPlanningApi {
+  draftIssueComment(request: CodexIssueCommentRequest): Promise<CodexIssueCommentDraft>;
   getStatus(): Promise<CodexPlanningStatus>;
   login(): Promise<CodexPlanningLoginResult>;
   createPlan(request: CodexPlanningRequest): Promise<CodexPlanningTurnResult>;

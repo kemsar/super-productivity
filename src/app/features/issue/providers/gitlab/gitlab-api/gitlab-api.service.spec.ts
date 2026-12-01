@@ -101,6 +101,17 @@ describe('GitlabApiService', () => {
     Log.clearLogHistory();
   });
 
+  it('can fetch fresh issue details without fetching duplicate discussion notes', () => {
+    let result: GitlabIssue | undefined;
+    service.getById$('group/sub/proj#1', cfg, false).subscribe((issue) => {
+      result = issue;
+    });
+    const request = httpMock.expectOne((req) => req.url.includes('/issues/1'));
+    request.flush([makeOriginalIssue(1)]);
+    expect(result?.number).toBe(1);
+    httpMock.expectNone((req) => req.url.includes('/notes'));
+  });
+
   it('keeps a private GitLab host and project path out of exported logs during lookup', () => {
     const privateHost = 'private-gitlab.example.test';
     const privateProject = 'private-group/private-project';

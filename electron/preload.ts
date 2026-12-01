@@ -26,6 +26,8 @@ import {
   toPayloadOnlyIpcListener,
 } from './shared-with-frontend/preload-api';
 import {
+  CodexIssueCommentRequest,
+  CodexIssueCommentDraft,
   CodexAgentRunOverview,
   CodexAgentRunPlanRequest,
   CodexAgentRunState,
@@ -261,6 +263,8 @@ const ea: ElectronAPI = {
   consumeJiraApi: () => consumeJiraApi(),
 
   codexPlanning: {
+    draftIssueComment: (request: CodexIssueCommentRequest) =>
+      _invoke(IPC.CODEX_ISSUE_COMMENT_DRAFT, request) as Promise<CodexIssueCommentDraft>,
     getStatus: () => _invoke(IPC.CODEX_PLANNING_STATUS) as Promise<CodexPlanningStatus>,
     login: () => _invoke(IPC.CODEX_PLANNING_LOGIN) as Promise<CodexPlanningLoginResult>,
     createPlan: (request: CodexPlanningRequest) =>

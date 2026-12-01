@@ -1,8 +1,11 @@
+import { runIssueCommentDraft } from './codex-issue-comment.util';
 import { app, shell } from 'electron';
 import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createInterface, Interface as ReadLineInterface } from 'node:readline';
 import {
+  CodexIssueCommentRequest,
+  CodexIssueCommentDraft,
   CodexAccountUsage,
   CodexPlanningFeedbackRequest,
   CodexChatLocalContext,
@@ -434,15 +437,42 @@ class CodexPlanningService {
     rawRequest: CodexPlanningRequest,
     notificationListener?: CodexNotificationListener,
   ): Promise<CodexPlanningTurnResult> {
-    if (this._isTurnActive) {
+    return this._withScopedTurn(
+      rawRequest?.replan?.requestId ?? null,
+      notificationListener,
+      () => this._createPlan(rawRequest),
+    );
+  }
+
+  async draftIssueComment(
+    raw: CodexIssueCommentRequest,
+    listener?: CodexNotificationListener,
+  ): Promise<CodexIssueCommentDraft> {
+    return this._withScopedTurn(raw?.requestId ?? null, listener, async () => {
+      await this._ensureStarted();
+      return runIssueCommentDraft(
+        raw,
+        this._capabilityRequest,
+        (thread, input, schema) => this._runTurn(thread, input, schema),
+        (thread) => this._unsubscribe(thread),
+        app.getPath('temp'),
+      );
+    });
+  }
+
+  private async _withScopedTurn<T>(
+    requestId: string | null,
+    listener: CodexNotificationListener | undefined,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    if (this._isTurnActive)
       throw new Error('Codex is already working on another request.');
-    }
     this._isTurnActive = true;
-    this._activeReplanId = rawRequest?.replan?.requestId ?? null;
+    this._activeReplanId = requestId;
     this._cancelRequested = false;
-    this._chatNotificationListener = notificationListener ?? null;
+    this._chatNotificationListener = listener ?? null;
     try {
-      return await this._createPlan(rawRequest);
+      return await work();
     } finally {
       this._chatNotificationListener = null;
       this._isTurnActive = false;

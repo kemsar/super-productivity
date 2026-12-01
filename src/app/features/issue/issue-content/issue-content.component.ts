@@ -1,8 +1,12 @@
+import { GitlabAssignToMeComponent } from '../providers/gitlab/gitlab-assign-to-me.component';
+import { GitlabIssue } from '../providers/gitlab/gitlab-issue.model';
+import { IssueService } from '../issue.service';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
   inject,
+  Injector,
   input,
   signal,
 } from '@angular/core';
@@ -57,10 +61,12 @@ import { GitlabIssueCommentsComponent } from '../providers/gitlab/gitlab-issue-c
     IssueContentCustomComponent,
     TagComponent,
     GitlabIssueCommentsComponent,
+    GitlabAssignToMeComponent,
   ],
   animations: [expandAnimation],
 })
 export class IssueContentComponent {
+  private readonly _injector = inject(Injector);
   private _taskService = inject(TaskService);
   private _pluginRegistry = inject(PluginIssueProviderRegistryService);
   private _dateTimeFormatService = inject(DateTimeFormatService);
@@ -125,6 +131,19 @@ export class IssueContentComponent {
 
   currentTask = computed(() => this.task());
   currentIssue = computed(() => this.issueData());
+  readonly gitlabIssue = computed(() =>
+    this.task().issueType === 'GITLAB'
+      ? ((this.currentIssue() as GitlabIssue | undefined) ?? null)
+      : null,
+  );
+
+  refreshAssignment(): void {
+    // Assignment already succeeded; a refresh failure must not invite a second write.
+    void this._injector
+      .get(IssueService)
+      .reloadIssueDataForOpenViews(this.task())
+      .catch(() => undefined);
+  }
 
   visibleFields = computed(() => {
     const cfg = this.config();

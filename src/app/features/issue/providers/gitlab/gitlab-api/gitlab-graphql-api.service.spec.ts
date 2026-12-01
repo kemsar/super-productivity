@@ -66,6 +66,40 @@ describe('GitlabGraphqlApiService', () => {
     httpMock = TestBed.inject(HttpTestingController);
   });
 
+  it('appends the current user without replacing a concurrent assignee', async () => {
+    const promise = firstValueFrom(
+      service.appendAssignee$('moved/project', '42', 'me', CFG),
+    );
+    const req = httpMock.expectOne(GRAPHQL_URL);
+    expect(req.request.body.query).toContain('operationMode: APPEND');
+    expect(req.request.body.variables).toEqual({
+      projectPath: 'moved/project',
+      iid: '42',
+      usernames: ['me'],
+    });
+    req.flush({
+      data: {
+        issueSetAssignees: {
+          errors: [],
+          issue: { assignees: { nodes: [{ username: 'other' }, { username: 'me' }] } },
+        },
+      },
+    });
+    expect(await promise).toEqual(['other', 'me']);
+  });
+
+  it('rejects assignment permission errors without disabling issue reads', async () => {
+    const promise = firstValueFrom(
+      service.appendAssignee$('group/repo', '42', 'me', CFG),
+    );
+    const expectation = expectAsync(promise).toBeRejected();
+    httpMock
+      .expectOne(GRAPHQL_URL)
+      .flush({ data: { issueSetAssignees: { errors: ['Forbidden'], issue: null } } });
+    await expectation;
+    expect(service.isAvailable(CFG)).toBeTrue();
+  });
+
   afterEach(() => {
     httpMock.verify();
   });

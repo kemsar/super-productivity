@@ -692,9 +692,18 @@
               <div>
                 <dt>{{ T.F.GITLAB.ISSUE_CONTENT.ASSIGNEE | translate }}</dt>
                 <dd>
-                  {{
-                    currentIssue.assignee?.name || currentIssue.assignee?.username || '—'
-                  }}
+                  @if (currentIssue.assignee) {
+                    {{ currentIssue.assignee.name || currentIssue.assignee.username }}
+                  } @else {
+                    {{ T.F.ALL_TASKS_VIEW.FILTER.UNASSIGNED | translate }}
+                  }
+                  @if (task(); as assignmentTask) {
+                    <gitlab-assign-to-me
+                      [task]="assignmentTask"
+                      [issue]="currentIssue"
+                      (assigned)="refresh()"
+                    />
+                  }
                 </dd>
               </div>
               <div>

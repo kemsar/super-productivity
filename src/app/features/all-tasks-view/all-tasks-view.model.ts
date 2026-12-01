@@ -26,6 +26,7 @@ export type AllTasksSortDir = 'asc' | 'desc';
 export type AllTasksIssueTypeFilter = 'any' | 'has' | 'none' | IssueProviderKey;
 
 export type AllTasksDoneFilter = 'any' | 'done' | 'undone';
+export type AllTasksAssignmentFilter = 'any' | 'mine' | 'unassigned';
 
 export interface AllTasksFilter {
   /** Case-insensitive substring match against task title and notes. Empty
@@ -45,6 +46,8 @@ export interface AllTasksFilter {
   /** Only tasks with a non-empty `notes` field. */
   hasNotesOnly: boolean;
   doneFilter: AllTasksDoneFilter;
+  /** Optional so older local saved views still mean all assignments. */
+  assignmentFilter?: AllTasksAssignmentFilter;
 }
 
 export const DEFAULT_ALL_TASKS_FILTER: AllTasksFilter = {
@@ -56,6 +59,7 @@ export const DEFAULT_ALL_TASKS_FILTER: AllTasksFilter = {
   excludedTagIds: [],
   hasNotesOnly: false,
   doneFilter: 'undone',
+  assignmentFilter: 'any',
 };
 
 export interface AllTasksSort {

@@ -29,6 +29,30 @@ if ! command -v npm >/dev/null 2>&1; then
     fatal "npm not found on PATH. Current PATH: $PATH"
 fi
 
+# Some Electron packages expose install-electron without an npm install hook.
+# A successful npm ci/build therefore does not prove the runtime was installed.
+VENDOR="$TARGET/node_modules/electron/dist/Electron.app"
+VENDOR_BIN="$VENDOR/Contents/MacOS/Electron"
+INSTALLER="$TARGET/node_modules/electron/install.js"
+RUNTIME_LOG="/tmp/sp-launcher-runtime.log"
+[ -f "$INSTALLER" ] || fatal "Electron package not found. Run npm ci in $TARGET."
+EXPECTED_VERSION="$(node -p 'require("./node_modules/electron/package.json").version')"
+INSTALLED_VERSION=""
+[ -f "$VENDOR/../version" ] && INSTALLED_VERSION="$(cat "$VENDOR/../version")"
+if [ ! -x "$VENDOR_BIN" ] || [ ! -f "$TARGET/node_modules/electron/path.txt" ] || [ "$INSTALLED_VERSION" != "$EXPECTED_VERSION" ]; then
+    notify "Installing Electron runtime $EXPECTED_VERSION…"
+    if ! node "$INSTALLER" > "$RUNTIME_LOG" 2>&1; then
+        fatal "Electron runtime installation failed. Log: $RUNTIME_LOG"
+    fi
+fi
+[ -x "$VENDOR_BIN" ] || fatal "Electron runtime is still missing. Log: $RUNTIME_LOG"
+
+# Validate the actual launcher/runtime path without opening the app or its data.
+if [ "${1:-}" = "--check-runtime" ]; then
+    printf 'Electron %s ready: %s\n' "$EXPECTED_VERSION" "$VENDOR_BIN"
+    exit 0
+fi
+
 FRONTEND_ART="$TARGET/.tmp/angular-dist/browser/index.html"
 ELECTRON_ART="$TARGET/electron/main.js"
 
@@ -74,15 +98,12 @@ fi
 # normalized timestamps, so mtime comparison cannot detect a runtime update.
 # Compare the actual bundle versions and refresh whenever they differ.
 BRANDED="$HOME/.sp-dev/Electron.app"
-VENDOR="$TARGET/node_modules/electron/dist/Electron.app"
-VENDOR_BIN="$VENDOR/Contents/MacOS/Electron"
 BRANDED_BIN="$BRANDED/Contents/MacOS/Electron"
 
 bundle_version() {
     /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null || true
 }
 
-[ -x "$VENDOR_BIN" ] || fatal "Electron runtime not found. Run npm install in $TARGET."
 VENDOR_VERSION="$(bundle_version "$VENDOR")"
 [ -n "$VENDOR_VERSION" ] || fatal "Could not read the vendor Electron version."
 

@@ -1,3 +1,5 @@
+import { TranslatePipe } from '@ngx-translate/core';
+import { GitlabAssignToMeComponent } from '../gitlab-assign-to-me.component';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -68,6 +70,8 @@ import { DialogConfirmComponent } from '../../../../../ui/dialog-confirm/dialog-
     MatTooltip,
     FormsModule,
     DatePipe,
+    TranslatePipe,
+    GitlabAssignToMeComponent,
   ],
 })
 export class DialogGitlabCommentsComponent implements OnInit {

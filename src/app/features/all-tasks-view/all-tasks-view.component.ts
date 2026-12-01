@@ -7,7 +7,7 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
 import { AsyncPipe } from '@angular/common';
@@ -37,11 +37,14 @@ import { TaskService } from '../tasks/task.service';
 import { IssueProviderService } from '../issue/issue-provider.service';
 import { GitlabApiService } from '../issue/providers/gitlab/gitlab-api/gitlab-api.service';
 import { GitlabCfg } from '../issue/providers/gitlab/gitlab.model';
+import { IssueProviderGitlab } from '../issue/issue.model';
+import { selectAll as selectAllIssueProviders } from '../issue/store/issue-provider.selectors';
 import { SnackService } from '../../core/snack/snack.service';
 import { IssueLog } from '../../core/log';
 import { unique } from '../../util/unique';
 import {
   AllTasksCustomView,
+  AllTasksAssignmentFilter,
   AllTasksFilter,
   AllTasksGroupBy,
   AllTasksGroupDir,
@@ -56,7 +59,17 @@ import {
 import { AllTasksCustomViewsService } from './all-tasks-custom-views.service';
 import { DialogPromptComponent } from '../../ui/dialog-prompt/dialog-prompt.component';
 import { DialogConfirmComponent } from '../../ui/dialog-confirm/dialog-confirm.component';
-import { firstValueFrom } from 'rxjs';
+import {
+  catchError,
+  defaultIfEmpty,
+  distinctUntilChanged,
+  firstValueFrom,
+  forkJoin,
+  map,
+  of,
+  startWith,
+  switchMap,
+} from 'rxjs';
 import { MatMenu, MatMenuItem, MatMenuTrigger } from '@angular/material/menu';
 import {
   filterTasks,
@@ -165,8 +178,90 @@ export class AllTasksViewComponent {
     initialValue: [],
   });
 
+  private readonly _issueProviders = toSignal(
+    this._store.select(selectAllIssueProviders),
+    { initialValue: [] },
+  );
+  private readonly _assignmentAccounts = computed(() => {
+    if (this.filter().assignmentFilter !== 'mine') return [];
+    const needed = new Set(
+      this.allTasks()
+        .filter(
+          (task) => task.issueType === GITLAB_TYPE && task.issueAssigneeUsernames?.length,
+        )
+        .map((task) => task.issueProviderId),
+    );
+    return this._issueProviders().filter(
+      (provider): provider is IssueProviderGitlab =>
+        provider.issueProviderKey === GITLAB_TYPE && needed.has(provider.id),
+    );
+  });
+  readonly assignmentAccounts = toSignal(
+    toObservable(this._assignmentAccounts).pipe(
+      // Text, sort and task updates must not trigger another account lookup.
+      distinctUntilChanged(
+        (a, b) =>
+          a.length === b.length &&
+          a.every(
+            (provider, i) =>
+              provider.id === b[i].id &&
+              provider.token === b[i].token &&
+              provider.gitlabBaseUrl === b[i].gitlabBaseUrl,
+          ),
+      ),
+      switchMap((providers) => {
+        const empty = {
+          usernames: new Map<string, string | null>(),
+          loading: false,
+          failed: false,
+        };
+        if (!providers.length) return of(empty);
+        return forkJoin(
+          providers.map((provider) =>
+            provider.token
+              ? this._gitlabApiService.getCurrentUser$(provider).pipe(
+                  map((user) => [provider.id, user.username || null] as const),
+                  defaultIfEmpty([provider.id, null] as const),
+                  catchError(() => of([provider.id, null] as const)),
+                )
+              : of([provider.id, null] as const),
+          ),
+        ).pipe(
+          map((entries) => ({
+            usernames: new Map(entries),
+            loading: false,
+            failed: entries.some(([, username]) => !username),
+          })),
+          startWith({ ...empty, loading: true }),
+        );
+      }),
+    ),
+    {
+      initialValue: {
+        usernames: new Map<string, string | null>(),
+        loading: false,
+        failed: false,
+      },
+    },
+  );
+  readonly hasUnknownAssignments = computed(() =>
+    this.allTasks().some(
+      (task) =>
+        !!task.issueType &&
+        (task.issueAssigneeUsernames === undefined ||
+          (this.filter().assignmentFilter === 'mine' &&
+            task.issueType === GITLAB_TYPE &&
+            !!task.issueAssigneeUsernames.length &&
+            (!task.issueProviderId ||
+              !this.assignmentAccounts().usernames.get(task.issueProviderId)))),
+    ),
+  );
+
   readonly visibleTasks = computed<TaskWithSubTasks[]>(() =>
-    sortTasks(filterTasks(this.allTasks(), this.filter()), this.sort()),
+    sortTasks(
+      filterTasks(this.allTasks(), this.filter(), this.assignmentAccounts().usernames),
+      this.sort(),
+    ),
   );
 
   private readonly _groupingContext = computed<TaskGroupingContext>(() => {
@@ -271,6 +366,10 @@ export class AllTasksViewComponent {
     this.filter.update((prev) => ({ ...prev, issueTypeFilter: v }));
   }
 
+  setAssignmentFilter(v: AllTasksAssignmentFilter): void {
+    this.filter.update((prev) => ({ ...prev, assignmentFilter: v }));
+  }
+
   setProjectIds(v: string[] | null): void {
     this.filter.update((prev) => ({ ...prev, projectIds: v }));
   }
@@ -322,6 +421,7 @@ export class AllTasksViewComponent {
     if (f.hasNotesOnly) n++;
     if (f.doneFilter !== DEFAULT_ALL_TASKS_FILTER.doneFilter) n++;
     if (f.issueTypeFilter !== DEFAULT_ALL_TASKS_FILTER.issueTypeFilter) n++;
+    if (f.assignmentFilter && f.assignmentFilter !== 'any') n++;
     if (f.projectIds !== null) n++;
     if (f.includedTagIds.length > 0) n++;
     if (f.excludedTagIds.length > 0) n++;

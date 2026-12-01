@@ -2830,7 +2830,14 @@
         "SEARCH_CLEAR": "Clear search",
         "SEARCH_TEXT": "Search title / notes",
         "TAGS_EXCLUDE": "Tags — exclude",
-        "TAGS_INCLUDE": "Tags — include"
+        "TAGS_INCLUDE": "Tags — include",
+        "ASSIGNMENT": "Assignment",
+        "ASSIGNMENT_ANY": "Any assignment",
+        "ASSIGNED_TO_ME": "Assigned to me",
+        "UNASSIGNED": "Unassigned",
+        "ASSIGNMENT_LOADING": "Checking connected GitLab accounts…",
+        "ASSIGNMENT_FAILED": "Could not identify some GitLab accounts. Their assigned issues are excluded.",
+        "ASSIGNMENT_UNKNOWN": "Assignment details are unavailable for some remote tasks. Those tasks are excluded."
       },
       "DELETE_VIEW": "Delete this view",
       "FILTERS_TOGGLE": "Filters",
@@ -2982,6 +2989,29 @@
         "POST": "Post to GitLab",
         "POSTING": "Posting…",
         "POST_ERROR": "Could not post to GitLab. Your draft has been kept."
+      },
+      "ASSIGNMENT": {
+        "ASSIGN_TO_ME": "Assign to me",
+        "ASSIGNING": "Assigning…",
+        "ASSIGNED": "Assigned to you.",
+        "ALREADY_ASSIGNED": "This issue already has an assignee. The task has been refreshed.",
+        "ERROR": "Could not confirm assignment. Check your connection and GitLab permissions, then refresh before retrying."
+      },
+      "COMMENT_AI": {
+        "DRAFT": "Draft with AI",
+        "PREPARING": "Gathering issue discussion, current tasks and agent work…",
+        "RESEARCHING": "Researching relevant work and connected sources…",
+        "WRITING": "Writing a comment for your review…",
+        "ERROR": "Could not draft a comment. Your text has been preserved.",
+        "REVIEW": "Review this suggestion before using it.",
+        "CONTEXT": "Why this draft · sources",
+        "USE": "Use draft in editor",
+        "RESTART": "Restart the desktop app to enable AI comment drafting.",
+        "NO_ISSUE": "This task is not linked to a GitLab issue.",
+        "DISCUSSION_GAP": "GitLab discussion could not be refreshed.",
+        "AGENT_GAP": "Agent work evidence was unavailable.",
+        "NOTES_TRUNCATED": "The discussion was shortened to 40 notes, including the selected reply thread.",
+        "DESCRIPTION_TRUNCATED": "The issue description was shortened."
       }
     }
   },

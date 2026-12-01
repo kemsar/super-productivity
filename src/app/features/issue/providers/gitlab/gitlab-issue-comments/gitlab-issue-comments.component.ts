@@ -1,3 +1,4 @@
+import { GitlabCommentDraftComponent } from '../gitlab-comment-draft.component';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -32,6 +33,7 @@ import { T } from '../../../../../t.const';
   styleUrl: './gitlab-issue-comments.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    GitlabCommentDraftComponent,
     DatePipe,
     FormsModule,
     MatButton,

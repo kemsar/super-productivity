@@ -33,6 +33,97 @@ const s = (overrides: Partial<AllTasksSort>): AllTasksSort => ({
 
 describe('all-tasks-view.util', () => {
   describe('filterTasks', () => {
+    const usernames = new Map([
+      ['gitlab-a', 'Kevin'],
+      ['gitlab-b', 'OtherLogin'],
+    ]);
+    const assignmentTasks = [
+      t({ id: 'local', issueType: undefined }),
+      t({
+        id: 'mine',
+        issueType: 'GITLAB',
+        issueProviderId: 'gitlab-a',
+        issueAssigneeUsernames: ['someone', 'kevin'],
+      }),
+      t({
+        id: 'other',
+        issueType: 'GITLAB',
+        issueProviderId: 'gitlab-a',
+        issueAssigneeUsernames: ['someone'],
+      }),
+      t({
+        id: 'mine-on-second-account',
+        issueType: 'GITLAB',
+        issueProviderId: 'gitlab-b',
+        issueAssigneeUsernames: ['OTHERLOGIN'],
+      }),
+      t({
+        id: 'empty',
+        issueType: 'GITLAB',
+        issueProviderId: 'gitlab-a',
+        issueAssigneeUsernames: [],
+      }),
+      t({
+        id: 'unknown',
+        issueType: 'GITLAB',
+        issueProviderId: 'gitlab-a',
+        issueAssigneeUsernames: undefined,
+      }),
+      t({
+        id: 'unknown-account',
+        issueType: 'GITLAB',
+        issueAssigneeUsernames: ['Kevin'],
+      }),
+      t({ id: 'other-provider', issueType: 'JIRA', issueAssigneeUsernames: ['Kevin'] }),
+    ];
+
+    it('Assigned to me includes local tasks and matching GitLab assignees for each connected account', () => {
+      expect(
+        filterTasks(assignmentTasks, f({ assignmentFilter: 'mine' }), usernames).map(
+          (task) => task.id,
+        ),
+      ).toEqual(['local', 'mine', 'mine-on-second-account']);
+    });
+
+    it('Unassigned includes only remote tasks with a known empty assignee list', () => {
+      expect(
+        filterTasks(assignmentTasks, f({ assignmentFilter: 'unassigned' })).map(
+          (task) => task.id,
+        ),
+      ).toEqual(['empty']);
+    });
+
+    it('keeps local tasks usable when GitLab identity is unavailable and composes with other filters', () => {
+      expect(
+        filterTasks(assignmentTasks, f({ assignmentFilter: 'mine' })).map(
+          (task) => task.id,
+        ),
+      ).toEqual(['local']);
+      expect(
+        filterTasks(
+          assignmentTasks,
+          f({
+            assignmentFilter: 'mine',
+            issueTypeFilter: 'GITLAB',
+            searchText: 'no match',
+          }),
+          usernames,
+        ),
+      ).toEqual([]);
+      expect(
+        filterTasks(
+          assignmentTasks,
+          f({ assignmentFilter: 'mine', issueTypeFilter: 'GITLAB' }),
+          usernames,
+        ).map((task) => task.id),
+      ).toEqual(['mine', 'mine-on-second-account']);
+    });
+
+    it('treats older saved views without an assignment field as any assignment', () => {
+      const oldFilter = f({ assignmentFilter: undefined });
+      expect(filterTasks(assignmentTasks, oldFilter)).toEqual(assignmentTasks);
+    });
+
     it('defaults: only undone tasks pass', () => {
       const done = t({ id: '1', isDone: true });
       const undone = t({ id: '2', isDone: false });

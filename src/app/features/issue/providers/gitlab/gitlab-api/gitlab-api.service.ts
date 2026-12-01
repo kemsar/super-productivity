@@ -7,7 +7,7 @@ import {
   HttpRequest,
 } from '@angular/common/http';
 import queryString from 'query-string';
-import { EMPTY, Observable } from 'rxjs';
+import { EMPTY, Observable, of } from 'rxjs';
 import { SnackService } from 'src/app/core/snack/snack.service';
 
 import { GitlabCfg, GitlabSourceMode } from '../gitlab.model';
@@ -52,7 +52,7 @@ export class GitlabApiService {
   private _snackService = inject(SnackService);
   private _http = inject(HttpClient);
 
-  getById$(id: string, cfg: GitlabCfg): Observable<GitlabIssue> {
+  getById$(id: string, cfg: GitlabCfg, includeComments = true): Observable<GitlabIssue> {
     return this._sendIssuePaginatedRequest$(
       {
         url: this._issueApiLink(cfg, id),
@@ -61,7 +61,7 @@ export class GitlabApiService {
     ).pipe(
       mergeAll(),
       mergeMap((issue: GitlabIssue) => {
-        return this.getIssueWithComments$(issue, cfg);
+        return includeComments ? this.getIssueWithComments$(issue, cfg) : of(issue);
       }),
     );
   }

@@ -72,6 +72,13 @@
       (keydown.control.enter)="$event.preventDefault(); post()"
       (keydown.meta.enter)="$event.preventDefault(); post()"
     >
+      <gitlab-comment-draft
+        [task]="task()"
+        [draft]="draft()"
+        [replyTo]="replyTo()"
+        [disabled]="isPosting()"
+        (useDraft)="setDraft($event)"
+      />
       <mat-form-field>
         <mat-label>{{
           (replyTo()

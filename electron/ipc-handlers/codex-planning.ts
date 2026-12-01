@@ -10,6 +10,7 @@ import {
 } from '../codex-chat-progress.util';
 import { IPC } from '../shared-with-frontend/ipc-events.const';
 import {
+  CodexIssueCommentRequest,
   CodexAgentRunPlanRequest,
   CodexChatRequest,
   CodexPlanningFeedbackRequest,
@@ -27,6 +28,11 @@ const progressListener =
   };
 
 export const initCodexPlanningIpc = (): void => {
+  ipcMain.handle(
+    IPC.CODEX_ISSUE_COMMENT_DRAFT,
+    (event, request: CodexIssueCommentRequest) =>
+      codexPlanningService.draftIssueComment(request, progressListener(event)),
+  );
   ipcMain.handle(IPC.CODEX_PLANNING_STATUS, () => codexPlanningService.getStatus());
   ipcMain.handle(IPC.CODEX_PLANNING_LOGIN, () => codexPlanningService.login());
   ipcMain.handle(IPC.CODEX_PLANNING_CREATE_PLAN, (event, request: CodexPlanningRequest) =>

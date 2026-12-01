@@ -34,6 +34,21 @@ describe('AllTasksCustomViewsService', () => {
     expect(service.views()).toEqual([]);
   });
 
+  it('retains assignment filters across saved-view reloads and updates', () => {
+    const created = service.save({
+      ...inputView('My work'),
+      filter: { ...DEFAULT_ALL_TASKS_FILTER, assignmentFilter: 'mine' },
+    });
+    const reloaded = new AllTasksCustomViewsService();
+    expect(reloaded.getById(created.id)?.filter.assignmentFilter).toBe('mine');
+    reloaded.update(created.id, {
+      filter: { ...DEFAULT_ALL_TASKS_FILTER, assignmentFilter: 'unassigned' },
+    });
+    expect(
+      new AllTasksCustomViewsService().getById(created.id)?.filter.assignmentFilter,
+    ).toBe('unassigned');
+  });
+
   it('save() returns a persisted view with a generated id and createdAt', () => {
     const created = service.save(inputView('Overdue GitLab'));
     expect(created.id).toBeTruthy();

@@ -64,6 +64,23 @@
 
       <div class="filter-row">
         <mat-form-field appearance="outline">
+          <mat-label>{{ T.F.ALL_TASKS_VIEW.FILTER.ASSIGNMENT | translate }}</mat-label>
+          <mat-select
+            [value]="f.assignmentFilter ?? 'any'"
+            (selectionChange)="setAssignmentFilter($event.value)"
+          >
+            <mat-option value="any">{{
+              T.F.ALL_TASKS_VIEW.FILTER.ASSIGNMENT_ANY | translate
+            }}</mat-option>
+            <mat-option value="mine">{{
+              T.F.ALL_TASKS_VIEW.FILTER.ASSIGNED_TO_ME | translate
+            }}</mat-option>
+            <mat-option value="unassigned">{{
+              T.F.ALL_TASKS_VIEW.FILTER.UNASSIGNED | translate
+            }}</mat-option>
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field appearance="outline">
           <mat-label>{{ T.F.ALL_TASKS_VIEW.FILTER.DONE_STATE | translate }}</mat-label>
           <mat-select
             [value]="f.doneFilter"
@@ -128,6 +145,17 @@
           </mat-select>
         </mat-form-field>
       </div>
+    }
+
+    @if (f.assignmentFilter === 'mine' && assignmentAccounts().loading) {
+      <p role="status">{{ T.F.ALL_TASKS_VIEW.FILTER.ASSIGNMENT_LOADING | translate }}</p>
+    } @else if (f.assignmentFilter === 'mine' && assignmentAccounts().failed) {
+      <p role="status">{{ T.F.ALL_TASKS_VIEW.FILTER.ASSIGNMENT_FAILED | translate }}</p>
+    } @else if (
+      (f.assignmentFilter === 'mine' || f.assignmentFilter === 'unassigned') &&
+      hasUnknownAssignments()
+    ) {
+      <p role="status">{{ T.F.ALL_TASKS_VIEW.FILTER.ASSIGNMENT_UNKNOWN | translate }}</p>
     }
 
     <div class="filter-row sort-row">

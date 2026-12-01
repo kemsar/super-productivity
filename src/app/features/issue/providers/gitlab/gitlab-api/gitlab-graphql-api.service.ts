@@ -279,6 +279,37 @@ export class GitlabGraphqlApiService {
     return !this._disabledEndpoints.has(this._endpoint(cfg));
   }
 
+  /** Add rather than replace, preserving assignees added concurrently. */
+  appendAssignee$(
+    projectPath: string,
+    iid: string,
+    username: string,
+    cfg: GitlabCfg,
+  ): Observable<string[]> {
+    return this._post$<{
+      issueSetAssignees: {
+        errors: string[];
+        issue: { assignees: { nodes: { username: string }[] } } | null;
+      };
+    }>(
+      cfg,
+      `mutation SpAssignToMe($projectPath: ID!, $iid: String!, $usernames: [String!]!) {
+        issueSetAssignees(input: {projectPath: $projectPath, iid: $iid, assigneeUsernames: $usernames, operationMode: APPEND}) {
+          errors issue { assignees { nodes { username } } }
+        }
+      }`,
+      { projectPath, iid, usernames: [username] },
+      false,
+    ).pipe(
+      map((data) => {
+        const result = data.issueSetAssignees;
+        if (result.errors.length || !result.issue)
+          throw new Error('GitLab could not assign this issue.');
+        return result.issue.assignees.nodes.map((user) => user.username);
+      }),
+    );
+  }
+
   getById$(id: string, cfg: GitlabCfg): Observable<GitlabIssue> {
     const { project, projectIssueId } = getPartsFromGitlabIssueId(id);
     return this._queryProjectIssuesPage$(cfg, {

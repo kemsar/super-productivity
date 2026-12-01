@@ -454,7 +454,7 @@ describe('GitlabCommonInterfacesService', () => {
       expect('isDone' in result!.taskChanges).toBe(false);
     });
 
-    it('does not overwrite isDone when a closed issue is updated (#9909)', async () => {
+    it('completes an unfinished local task when its GitLab issue closes', async () => {
       const issueLastUpdated = new Date(BASE_UPDATED_AT).getTime();
       gitlabApiService.getById$.and.returnValue(
         of({ ...makeIssue(NEWER_UPDATED_AT), state: 'closed' }),
@@ -463,7 +463,79 @@ describe('GitlabCommonInterfacesService', () => {
       const result = await service.getFreshDataForIssueTask(makeTask(issueLastUpdated));
 
       expect(result?.taskChanges.issueWasUpdated).toBe(true);
-      expect('isDone' in result!.taskChanges).toBe(false);
+      expect(result?.taskChanges.isDone).toBe(true);
+      expect(result?.taskChanges.issueLastSyncedValues).toEqual({ state: 'closed' });
+    });
+
+    it('repairs a closed/done unassigned task even when the remote timestamp and snapshots are unchanged', async () => {
+      const task = {
+        ...makeTask(new Date(BASE_UPDATED_AT).getTime()),
+        isDone: false,
+        issueState: 'closed',
+        issueStatus: 'Done',
+        issueAssigneeUsernames: [],
+        issueLastSyncedValues: { state: 'closed' },
+        title: 'My local task title',
+        dueDay: '2026-11-12',
+        timeSpent: 90000,
+        notes: 'Preserve my notes',
+      } as Task;
+      gitlabApiService.getById$.and.returnValue(
+        of({
+          ...makeIssue(BASE_UPDATED_AT),
+          state: 'closed',
+          status: { name: 'Done', category: 'DONE' },
+          assignees: [],
+          assignee: null,
+        } as unknown as GitlabIssue),
+      );
+      const result = await service.getFreshDataForIssueTask(task);
+      expect(result?.taskChanges.isDone).toBe(true);
+      expect(result?.taskChanges.issueLastSyncedValues).toEqual({ state: 'closed' });
+      expect(result?.taskChanges.title).toBeUndefined();
+      expect(result?.taskChanges.notes).toBeUndefined();
+      expect(result?.taskChanges.timeSpent).toBeUndefined();
+      expect(result?.taskChanges.dueDay).toBeUndefined();
+      expect(result?.taskChanges.issueWasUpdated).toBeUndefined();
+      expect(gitlabApiService.getById$).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not restamp completion on an already-completed or wont-do task', async () => {
+      gitlabApiService.getById$.and.returnValue(
+        of({ ...makeIssue(NEWER_UPDATED_AT), state: 'closed' }),
+      );
+      const task = {
+        ...makeTask(new Date(BASE_UPDATED_AT).getTime()),
+        isDone: true,
+        doneOn: 123,
+        wontDoOn: 123,
+      } as Task;
+      const result = await service.getFreshDataForIssueTask(task);
+      expect(result?.taskChanges.isDone).toBeUndefined();
+      expect(result?.taskChanges.doneOn).toBeUndefined();
+      expect(result?.taskChanges.wontDoOn).toBeUndefined();
+    });
+
+    it('does not complete an open issue solely because its custom status is named Done', async () => {
+      gitlabApiService.getById$.and.returnValue(
+        of({
+          ...makeIssue(NEWER_UPDATED_AT),
+          status: { name: 'Done', category: 'DONE' },
+        }),
+      );
+      const result = await service.getFreshDataForIssueTask(
+        makeTask(new Date(BASE_UPDATED_AT).getTime()),
+      );
+      expect(result?.taskChanges.isDone).toBeUndefined();
+    });
+
+    it('does not reopen a completed local task when GitLab is open', async () => {
+      gitlabApiService.getById$.and.returnValue(of(makeIssue(NEWER_UPDATED_AT)));
+      const result = await service.getFreshDataForIssueTask({
+        ...makeTask(new Date(BASE_UPDATED_AT).getTime()),
+        isDone: true,
+      } as Task);
+      expect(result?.taskChanges.isDone).toBeUndefined();
     });
   });
 

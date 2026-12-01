@@ -219,32 +219,39 @@ export class GitlabCommonInterfacesService extends BaseIssueProviderService<Gitl
     issue: IssueData;
     issueTitle: string;
   } | null> {
-    const base = await super.getFreshDataForIssueTask(task);
-    if (!task.issueProviderId) {
-      return base;
-    }
+    if (!task.issueProviderId || !task.issueId) throw new Error('No linked GitLab issue');
     const cfg = await firstValueFrom(this._getCfgOnce$(task.issueProviderId));
+    const issue = (await firstValueFrom(
+      this._apiGetById$(task.issueId, cfg),
+    )) as GitlabIssue | null;
+    if (!issue) return null;
 
-    // The base fills lastUserNoteAt via `getAddTaskData(issue)` — but that
-    // path doesn't know about `cfg.botAuthorIds`. When base returns changes,
-    // recompute with cfg so bot-authored notes don't slip through and inflate
-    // the "last human comment" timestamp.
-    if (base && cfg.botAuthorIds) {
-      const filtered = this._computeLastUserNoteAt(base.issue as GitlabIssue, cfg);
-      base.taskChanges = { ...base.taskChanges, lastUserNoteAt: filtered };
-    }
+    // Native GitLab owns completion reconciliation. The shared base deliberately
+    // drops isDone (#9909), but this integration must pull remote closures.
+    // Keep the fresh response even when updated_at has not advanced, so old
+    // closed-but-undone snapshots can heal without another network request.
+    const wasUpdated = this._wasUpdated(task, issue);
+    const mapped = this.getAddTaskData(issue, cfg);
+    const taskData: Partial<TaskCopy> = { ...mapped };
+    delete taskData.dueDay;
+    delete taskData.dueWithTime;
+    delete taskData.isDone;
+    const base = wasUpdated
+      ? {
+          taskChanges: { ...taskData, issueWasUpdated: true },
+          issue,
+          issueTitle: this._formatIssueTitleForSnack(issue),
+        }
+      : null;
+    const needsCompletionRepair = issue.state === 'closed' && !task.isDone;
 
     const labelSyncOn = !!cfg.isSyncLabelsAsTags;
     const prevSyncedValues = (task.issueLastSyncedValues ?? {}) as Record<
       string,
       unknown
     >;
-    // We only need to fetch the issue (beyond what the base already did) when
-    // labels are synced, the board snapshot is missing (issue #19), or the
-    // two-way-sync `state` baseline is missing (issue #26 — needed so
-    // completing the task can push a close). Each is a one-time backfill; once
-    // set, the base (updated_at) path keeps them fresh, so a settled task never
-    // pays an extra request here.
+    // Skip stable snapshots unless completion needs repairing. A closed issue
+    // is authoritative; open issues never reopen a locally completed task.
     const needsSnapshotBackfill = task.issueState === undefined;
     const needsAssigneeSnapshot = task.issueAssigneeUsernames === undefined;
     const needsStateBaseline = prevSyncedValues['state'] === undefined;
@@ -252,19 +259,9 @@ export class GitlabCommonInterfacesService extends BaseIssueProviderService<Gitl
       !labelSyncOn &&
       !needsSnapshotBackfill &&
       !needsAssigneeSnapshot &&
-      !needsStateBaseline
+      !needsStateBaseline &&
+      !needsCompletionRepair
     ) {
-      return base;
-    }
-
-    // The base method returns null when the remote issue's `updated_at`
-    // hasn't advanced. Labels/status can change (or a baseline may be missing)
-    // without updated_at bumping, so fetch the issue directly when base bailed.
-    const issue: GitlabIssue = ((base?.issue as GitlabIssue) ??
-      ((await firstValueFrom(
-        this._apiGetById$(task.issueId!, cfg),
-      )) as GitlabIssue)) as GitlabIssue;
-    if (!issue) {
       return base;
     }
 
@@ -299,12 +296,14 @@ export class GitlabCommonInterfacesService extends BaseIssueProviderService<Gitl
     // baseline to push against (computePushDecisions skips without one).
     const canonicalState = toCanonicalGitlabState(issue.state);
     const stateBaselineChanged = prevSyncedValues['state'] !== canonicalState;
-    if (stateBaselineChanged) {
+    if (stateBaselineChanged || needsCompletionRepair) {
       nextSyncedValues.state = canonicalState;
     }
 
     // --- Board state/status snapshot (issue #19) ---
-    const snapshotPortion: Partial<TaskCopy> = {};
+    const snapshotPortion: Partial<TaskCopy> = needsCompletionRepair
+      ? { isDone: true }
+      : {};
     if (issue.state !== task.issueState) {
       snapshotPortion.issueState = issue.state;
     }
@@ -340,7 +339,7 @@ export class GitlabCommonInterfacesService extends BaseIssueProviderService<Gitl
       ...(base?.taskChanges ?? (hasLabelUpdate ? { issueWasUpdated: true } : {})),
       ...tagIdsPortion,
       ...snapshotPortion,
-      ...(labelSyncOn || stateBaselineChanged
+      ...(labelSyncOn || stateBaselineChanged || needsCompletionRepair
         ? { issueLastSyncedValues: nextSyncedValues }
         : {}),
     };

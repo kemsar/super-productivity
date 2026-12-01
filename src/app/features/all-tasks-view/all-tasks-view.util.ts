@@ -47,8 +47,27 @@ const _passesTags = (task: Task, filter: AllTasksFilter): boolean => {
   return true;
 };
 
-export const filterTasks = <T extends Task>(tasks: T[], filter: AllTasksFilter): T[] => {
+export const filterTasks = <T extends Task>(
+  tasks: T[],
+  filter: AllTasksFilter,
+  currentGitlabUsernames: ReadonlyMap<string, string | null> = new Map(),
+): T[] => {
   return tasks.filter((task) => {
+    if (filter.assignmentFilter === 'unassigned') {
+      if (!task.issueType || task.issueAssigneeUsernames?.length !== 0) return false;
+    } else if (filter.assignmentFilter === 'mine' && task.issueType) {
+      const username = task.issueProviderId
+        ? currentGitlabUsernames.get(task.issueProviderId)?.toLocaleLowerCase()
+        : undefined;
+      if (
+        task.issueType !== 'GITLAB' ||
+        !username ||
+        !task.issueAssigneeUsernames?.some(
+          (assignee) => assignee.toLocaleLowerCase() === username,
+        )
+      )
+        return false;
+    }
     if (filter.issueWasUpdatedOnly && !task.issueWasUpdated) return false;
     if (!_passesDone(task, filter)) return false;
     if (!_passesIssueType(task, filter)) return false;

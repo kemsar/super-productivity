@@ -1,0 +1,66 @@
+@if (desktop) {
+  @if (pending()) {
+    <p role="status">{{ progress() }}</p>
+    <button
+      mat-button
+      type="button"
+      (click)="cancel()"
+    >
+      {{ T.G.CANCEL | translate }}
+    </button>
+  } @else {
+    <button
+      mat-button
+      type="button"
+      [disabled]="disabled()"
+      (click)="generate()"
+    >
+      {{ T.F.GITLAB.COMMENT_AI.DRAFT | translate }}
+    </button>
+  }
+  @if (error()) {
+    <p role="alert">{{ error() }}</p>
+  }
+  @if (result(); as suggestion) {
+    <p>{{ T.F.GITLAB.COMMENT_AI.REVIEW | translate }}</p>
+    <markdown [data]="suggestion.comment" />
+    <details>
+      <summary>{{ T.F.GITLAB.COMMENT_AI.CONTEXT | translate }}</summary>
+      <p>{{ suggestion.rationale }}</p>
+      <ul>
+        @for (source of suggestion.sources; track $index) {
+          <li>
+            @if (source.url) {
+              <a
+                [href]="source.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                >{{ source.label }}</a
+              >
+            } @else {
+              {{ source.label }}
+            }
+          </li>
+        }
+      </ul>
+    </details>
+    @for (warning of suggestion.warnings; track $index) {
+      <p>{{ warning }}</p>
+    }
+    <button
+      mat-stroked-button
+      type="button"
+      [disabled]="disabled()"
+      (click)="accept()"
+    >
+      {{ T.F.GITLAB.COMMENT_AI.USE | translate }}
+    </button>
+    <button
+      mat-button
+      type="button"
+      (click)="result.set(null)"
+    >
+      {{ T.G.CANCEL | translate }}
+    </button>
+  }
+}

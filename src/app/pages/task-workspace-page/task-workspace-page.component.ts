@@ -1,3 +1,4 @@
+import { GitlabAssignToMeComponent } from '../../features/issue/providers/gitlab/gitlab-assign-to-me.component';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -88,6 +89,7 @@ const DESCRIPTION_PREVIEW_MIN_LENGTH = 500;
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: true,
   imports: [
+    GitlabAssignToMeComponent,
     DatePipe,
     FormsModule,
     MarkdownComponent,

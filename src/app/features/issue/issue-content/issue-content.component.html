@@ -37,7 +37,27 @@
                       <strong>{{ getFieldValue(field, currentIssue()) }}</strong>
                     </a>
                   } @else {
-                    <strong>{{ getFieldValue(field, currentIssue()) }}</strong>
+                    <strong>
+                      @if (
+                        cfg.issueType === 'GITLAB' &&
+                        field.label === T.F.ISSUE.ISSUE_CONTENT.ASSIGNEE &&
+                        !getFieldValue(field, currentIssue())
+                      ) {
+                        {{ T.F.ALL_TASKS_VIEW.FILTER.UNASSIGNED | translate }}
+                      } @else {
+                        {{ getFieldValue(field, currentIssue()) }}
+                      }
+                    </strong>
+                  }
+                  @if (
+                    cfg.issueType === 'GITLAB' &&
+                    field.label === T.F.ISSUE.ISSUE_CONTENT.ASSIGNEE
+                  ) {
+                    <gitlab-assign-to-me
+                      [task]="task()"
+                      [issue]="gitlabIssue()"
+                      (assigned)="refreshAssignment()"
+                    />
                   }
                 }
                 @case (IssueFieldType.CHIPS) {

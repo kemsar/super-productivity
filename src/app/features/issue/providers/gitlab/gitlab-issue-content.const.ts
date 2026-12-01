@@ -39,7 +39,6 @@ export const GITLAB_ISSUE_CONTENT_CONFIG: IssueContentConfig<GitlabIssue> = {
       type: IssueFieldType.LINK,
       value: (issue: GitlabIssue) => issue.assignee?.username,
       getLink: (issue: GitlabIssue) => issue.assignee?.web_url || '',
-      isVisible: (issue: GitlabIssue) => !!issue.assignee,
     },
     {
       label: T.F.ISSUE.ISSUE_CONTENT.LABELS,

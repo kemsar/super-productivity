@@ -27,6 +27,23 @@
   } @else if (errorMsg()) {
     <p class="state-msg error">{{ errorMsg() }}</p>
   } @else {
+    @if (currentIssue) {
+      <div class="assignment-row">
+        <strong>{{ T.F.ISSUE.ISSUE_CONTENT.ASSIGNEE | translate }}</strong>
+        <span>
+          @if (currentIssue.assignee) {
+            {{ currentIssue.assignee.name || currentIssue.assignee.username }}
+          } @else {
+            {{ T.F.ALL_TASKS_VIEW.FILTER.UNASSIGNED | translate }}
+          }
+        </span>
+        <gitlab-assign-to-me
+          [task]="data.task"
+          [issue]="currentIssue"
+          (assigned)="refresh()"
+        />
+      </div>
+    }
     @if (currentIssue?.body) {
       <article class="comment description">
         <header class="comment-header">
