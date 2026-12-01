@@ -295,7 +295,7 @@ describe('taskSharedSchedulingMetaReducer', () => {
 
     // conflict-disjoint-merge.util.ts lets an updateTask of any other field
     // commute with this op (PLAN_FOR_TODAY_TASK_FIELDS, #11883).
-    it('writes no task field but dueDay, remindAt and dueWithTime', () => {
+    it('writes only Today scheduling fields and the automatic-day marker', () => {
       const today = getDbDateStr();
       const testState = createStateWithExistingTasks([], [], [], ['in-today']);
       const tasks = [
@@ -303,6 +303,8 @@ describe('taskSharedSchedulingMetaReducer', () => {
         createMockTask({ id: 'other-day', dueDay: '2024-06-20', remindAt: 1 }),
         createMockTask({ id: 'timed', dueWithTime: Date.now() + 86400000, remindAt: 1 }),
         createMockTask({ id: 'in-today', dueDay: today, remindAt: 1 }),
+        createMockTask({ id: 'explicit-origin', _dueDayAutoSetOnToday: false }),
+        createMockTask({ id: 'automatic-origin', _dueDayAutoSetOnToday: true }),
       ];
       for (const task of tasks) {
         testState[TASK_FEATURE_NAME].entities[task.id] = task;
@@ -327,10 +329,18 @@ describe('taskSharedSchedulingMetaReducer', () => {
             (key) => planned[key as keyof Task] !== task[key as keyof Task],
           );
           expect(
-            changed.filter((key) => !['dueDay', 'remindAt', 'dueWithTime'].includes(key)),
+            changed.filter(
+              (key) =>
+                !['dueDay', 'remindAt', 'dueWithTime', '_dueDayAutoSetOnToday'].includes(
+                  key,
+                ),
+            ),
           )
             .withContext(task.id)
             .toEqual([]);
+          expect(planned._dueDayAutoSetOnToday)
+            .withContext(task.id)
+            .toBe(task.id === 'unscheduled' ? true : task._dueDayAutoSetOnToday);
         }
       }
     });

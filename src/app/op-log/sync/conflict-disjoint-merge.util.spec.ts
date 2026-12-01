@@ -669,6 +669,14 @@ describe('conflict-disjoint-merge.util', () => {
       }
     });
 
+    it('commutes boolean automatic-day marker edits with initialization in either direction', () => {
+      for (const value of [false, true]) {
+        const edit = update({ _dueDayAutoSetOnToday: value });
+        expect(commutes([planOp()], [edit])).toBe(true);
+        expect(commutes([edit], [planOp()])).toBe(true);
+      }
+    });
+
     it('is false for a plan of several tasks or of another task', () => {
       const bulk = planOp({ entityIds: ['task-1', 'task-2'] });
       expect(commutes([bulk], [done])).toBe(false);

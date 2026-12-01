@@ -385,7 +385,12 @@
           "deadlineWithTime",
           "deadlineRemindAt",
           "reminderId",
-          "modified"
+          "modified",
+          "_dueDayAutoSetOnToday",
+          "issueState",
+          "issueStatus",
+          "issueAssigneeUsernames",
+          "lastUserNoteAt"
         ]
       }
     }

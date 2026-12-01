@@ -528,7 +528,9 @@ const isSyncTimeSpentDelta = (op: Operation): boolean =>
  * The task fields `planTasksForToday` writes: `dueDay`, and clears of
  * `remindAt` and `dueWithTime`. Its other writes (the Today order, planner
  * days) follow from `dueDay`, which an `updateTask` without `dueDay` leaves
- * alone; its spec runs the reducer to prove the field set.
+ * alone; its spec runs the reducer to prove the field set. The fork also
+ * initializes an absent automatic-day marker, but preserves explicit boolean
+ * values, so a boolean marker update commutes with that initialization.
  */
 const PLAN_FOR_TODAY_TASK_FIELDS: readonly string[] = [
   'dueDay',

@@ -258,7 +258,10 @@ const handlePlanTasksForToday = (
     // tasks that never had the flag (spec compat). See task.model.ts, #20.
     const hadPriorSchedule = !!task?.dueDay || task?.dueWithTime != null;
     const wasAutoSet = task?._dueDayAutoSetOnToday === true;
-    const shouldMarkAutoSet = wasAutoSet || !hadPriorSchedule;
+    // Explicit false is already an origin choice. Preserving it makes this
+    // initialization commute with a concurrent boolean marker update.
+    const shouldMarkAutoSet =
+      wasAutoSet || (!hadPriorSchedule && task?._dueDayAutoSetOnToday !== false);
     let autoSetChange: Partial<Task> = {};
     if (shouldMarkAutoSet && !wasAutoSet) {
       autoSetChange = { _dueDayAutoSetOnToday: true };

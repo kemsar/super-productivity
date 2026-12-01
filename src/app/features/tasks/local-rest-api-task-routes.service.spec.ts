@@ -596,10 +596,13 @@ describe('LocalRestApiTaskRoutesService', () => {
           );
 
           expect(response.status).toBe(201);
-          expect(taskServiceMock.add).toHaveBeenCalledWith('New Task', false, {
-            title: 'New Task',
-            dueDay: '2026-05-13',
-          });
+          expect(taskServiceMock.add).toHaveBeenCalledWith(
+            'New Task',
+            false,
+            { title: 'New Task', dueDay: '2026-05-13' },
+            false,
+            true,
+          );
         });
 
         for (const dueDay of ['tomorrow', '2026-5-13', '2026-02-30', '2026-13-01']) {

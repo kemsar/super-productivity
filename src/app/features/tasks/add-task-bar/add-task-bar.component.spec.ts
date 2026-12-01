@@ -28,7 +28,7 @@ import { DEFAULT_LOCALE } from 'src/app/core/locale.constants';
 import { DateService } from '../../../core/date/date.service';
 import { getDbDateStr } from '../../../util/get-db-date-str';
 import { TaskRepeatCfgService } from '../../task-repeat-cfg/task-repeat-cfg.service';
-import { SS } from '../../../core/persistence/storage-keys.const';
+import { LS, SS } from '../../../core/persistence/storage-keys.const';
 import { BodyClass } from '../../../app.constants';
 import { IosKeyboardService } from '../../../core/theme/ios-keyboard.service';
 import { IS_ANDROID_WEB_VIEW_TOKEN } from '../../../util/is-android-web-view';
@@ -181,7 +181,15 @@ describe('AddTaskBarComponent', () => {
     }),
   );
 
+  let storedSearchMode: string | null = null;
+  afterEach(() => {
+    if (storedSearchMode === null) localStorage.removeItem(LS.IS_ADD_TASK_ISSUE_SEARCH);
+    else localStorage.setItem(LS.IS_ADD_TASK_ISSUE_SEARCH, storedSearchMode);
+  });
+
   beforeEach(async () => {
+    storedSearchMode = localStorage.getItem(LS.IS_ADD_TASK_ISSUE_SEARCH);
+    localStorage.removeItem(LS.IS_ADD_TASK_ISSUE_SEARCH);
     // The state service seeds its note draft (and thus isNoteExpanded) from
     // sessionStorage, which persists across the whole Karma run. Clear it so a
     // note left behind by another test can't make the note panel start expanded.
@@ -1616,9 +1624,12 @@ describe('AddTaskBarComponent', () => {
     let inputEl: HTMLTextAreaElement;
 
     beforeEach(() => {
-      component.stateService.updateInputTxt('New Task');
+      component.isSearchMode.set(false);
       fixture.detectChanges();
       inputEl = fixture.debugElement.nativeElement.querySelector('.main-input');
+      inputEl.value = 'New Task';
+      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      fixture.detectChanges();
     });
 
     const dispatchEnterKeydown = (options: {
@@ -1673,10 +1684,11 @@ describe('AddTaskBarComponent', () => {
   });
 
   describe('deadline button', () => {
+    beforeEach(() => component.isSearchMode.set(false));
     const getDeadlineBtn = (): HTMLElement | null =>
       fixture.nativeElement.querySelector('[data-test="add-task-bar-deadline-btn"]');
 
-    it('is shown with the default config', () => {
+    it('is shown in create mode with the default config', () => {
       fixture.detectChanges();
       expect(getDeadlineBtn()).not.toBeNull();
     });
@@ -1702,6 +1714,7 @@ describe('AddTaskBarComponent', () => {
     };
 
     beforeEach(() => {
+      component.isSearchMode.set(false);
       fixture.detectChanges();
       inputEl = fixture.debugElement.nativeElement.querySelector('.main-input');
     });

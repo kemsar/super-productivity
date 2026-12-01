@@ -30,6 +30,9 @@ interface Client {
 interface TaskView {
   isDone: boolean;
   dueDay: string | null;
+  autoDay: boolean;
+  notes: string;
+  timeSpent: number;
 }
 
 type StoreLike = {
@@ -37,7 +40,7 @@ type StoreLike = {
   dispatch: (action: unknown) => void;
 };
 
-type Step = 'read' | 'unschedule' | 'done' | 'planForToday';
+type Step = 'read' | 'unschedule' | 'done' | 'manualDayMarker' | 'planForToday' | 'seed';
 
 /**
  * Optionally dispatches the action the app dispatches for `step` (unschedule,
@@ -57,18 +60,35 @@ const onTask = async (page: Page, id: string, step: Step): Promise<TaskView> =>
         String(now.getMonth() + 1).padStart(2, '0'),
         String(now.getDate()).padStart(2, '0'),
       ].join('-');
-      if (taskStep === 'unschedule') {
+      if (taskStep === 'seed') {
+        store.dispatch({
+          type: '[Task Shared] updateTask',
+          task: {
+            id: taskId,
+            changes: {
+              notes: 'Preserve work context',
+              timeSpent: 12000,
+              timeSpentOnDay: { [today]: 12000 },
+            },
+          },
+          meta: { ...meta, entityId: taskId },
+        });
+      } else if (taskStep === 'unschedule') {
         store.dispatch({
           type: '[Task Shared] unscheduleTask',
           id: taskId,
           isSkipToast: true,
           meta: { ...meta, entityId: taskId },
         });
-      } else if (taskStep === 'done') {
+      } else if (taskStep === 'done' || taskStep === 'manualDayMarker') {
         // TaskService.setDone
         store.dispatch({
           type: '[Task Shared] updateTask',
-          task: { id: taskId, changes: { isDone: true } },
+          task: {
+            id: taskId,
+            changes:
+              taskStep === 'done' ? { isDone: true } : { _dueDayAutoSetOnToday: false },
+          },
           meta: { ...meta, entityId: taskId },
         });
       } else if (taskStep === 'planForToday') {
@@ -94,6 +114,9 @@ const onTask = async (page: Page, id: string, step: Step): Promise<TaskView> =>
       return {
         isDone: task.isDone === true,
         dueDay: typeof task.dueDay === 'string' ? task.dueDay : null,
+        autoDay: task._dueDayAutoSetOnToday === true,
+        notes: String(task.notes ?? ''),
+        timeSpent: Number(task.timeSpent ?? 0),
       };
     },
     { taskId: id, taskStep: step },
@@ -119,100 +142,118 @@ const taskIdOf = async (page: Page, name: string): Promise<string> =>
     });
   }, name);
 
-test.describe('@webdav a done that syncs before another device adds it to Today (#11883)', () => {
-  for (const doneIsNewer of [false, true]) {
-    const order = doneIsNewer ? 'done is newer' : 'done is older';
-    test(`keeps the done and the Today plan on both devices (${order})`, async ({
-      browser,
-      baseURL,
-      request,
-      webdavServerUp,
-    }, testInfo) => {
-      void webdavServerUp;
-      test.setTimeout(300000);
-      const contexts: BrowserContext[] = [];
-      const folder = generateSyncFolderName('e2e-done-first-today');
-      await createSyncFolder(request, folder);
-      const config: WebDavConfig = {
-        ...WEBDAV_CONFIG_TEMPLATE,
-        syncFolderPath: `/${folder}`,
-      };
-      const name = `DoneFirstToday-${testInfo.testId}`;
-      const join = async (): Promise<Client> => {
-        const { context, page } = await setupSyncClient(browser, baseURL);
-        contexts.push(context);
-        const client = { page, sync: new SyncPage(page), work: new WorkViewPage(page) };
-        await client.work.waitForTaskList();
-        await client.sync.setupWebdavSync(config);
-        expect(await waitForSyncComplete(page, client.sync)).toBe('success');
-        // From here on every sync is an explicit click, also after a reload.
-        await page.addInitScript(() => {
-          (window as unknown as Record<string, unknown>).__SP_E2E_BLOCK_AUTO_SYNC = true;
-        });
-        await page.evaluate(() => {
-          (window as unknown as Record<string, unknown>).__SP_E2E_BLOCK_AUTO_SYNC = true;
-        });
-        return client;
-      };
-      const sync = async (client: Client): Promise<void> => {
-        await client.sync.triggerSync();
-        expect(await waitForSyncComplete(client.page, client.sync)).toBe('success');
-      };
-      try {
-        const desktop = await join();
-        await desktop.work.addTask(name);
-        await expect(desktop.page.locator('task', { hasText: name })).toBeVisible();
-        const id = await taskIdOf(desktop.page, name);
-        expect((await onTask(desktop.page, id, 'unschedule')).dueDay).toBeNull();
-        await sync(desktop);
-        const phone = await join();
-        await sync(phone);
-        expect(await onTask(phone.page, id, 'read')).toEqual({
-          isDone: false,
-          dueDay: null,
-        });
-
-        let today: string | null;
-        if (doneIsNewer) {
-          ({ dueDay: today } = await onTask(phone.page, id, 'planForToday'));
-          await phone.page.waitForTimeout(50);
-          expect((await onTask(desktop.page, id, 'done')).isDone).toBe(true);
-        } else {
-          expect((await onTask(desktop.page, id, 'done')).isDone).toBe(true);
-          await desktop.page.waitForTimeout(50);
-          ({ dueDay: today } = await onTask(phone.page, id, 'planForToday'));
-        }
-        expect(today).not.toBeNull();
-        // The desktop syncs first.
-        await sync(desktop);
-        await sync(phone);
-        for (const client of [desktop, phone, desktop]) {
-          await sync(client);
-        }
-
-        const expected = { isDone: true, dueDay: today };
-        const expectConverged = async (): Promise<void> => {
-          await expect
-            .poll(
-              async () => ({
-                desktop: await onTask(desktop.page, id, 'read'),
-                phone: await onTask(phone.page, id, 'read'),
-              }),
-              { timeout: 30000 },
-            )
-            .toEqual({ desktop: expected, phone: expected });
+test.describe('@webdav a task edit that syncs before another device adds it to Today (#11883)', () => {
+  for (const edit of ['done', 'manualDayMarker'] as const) {
+    for (const doneIsNewer of [false, true]) {
+      const order = doneIsNewer ? 'edit is newer' : 'plan is newer';
+      const label =
+        edit === 'done'
+          ? 'keeps the done and the Today plan on both devices'
+          : 'preserves an explicit automatic-Today marker on both devices';
+      test(`${label} (${order})`, async ({
+        browser,
+        baseURL,
+        request,
+        webdavServerUp,
+      }, testInfo) => {
+        void webdavServerUp;
+        test.setTimeout(300000);
+        const contexts: BrowserContext[] = [];
+        const folder = generateSyncFolderName('e2e-done-first-today');
+        await createSyncFolder(request, folder);
+        const config: WebDavConfig = {
+          ...WEBDAV_CONFIG_TEMPLATE,
+          syncFolderPath: `/${folder}`,
         };
-        await expectConverged();
+        const name = `DoneFirstToday-${testInfo.testId}`;
+        const join = async (): Promise<Client> => {
+          const { context, page } = await setupSyncClient(browser, baseURL);
+          contexts.push(context);
+          const client = { page, sync: new SyncPage(page), work: new WorkViewPage(page) };
+          await client.work.waitForTaskList();
+          await client.sync.setupWebdavSync(config);
+          expect(await waitForSyncComplete(page, client.sync)).toBe('success');
+          // From here on every sync is an explicit click, also after a reload.
+          await page.addInitScript(() => {
+            (window as unknown as Record<string, unknown>).__SP_E2E_BLOCK_AUTO_SYNC =
+              true;
+          });
+          await page.evaluate(() => {
+            (window as unknown as Record<string, unknown>).__SP_E2E_BLOCK_AUTO_SYNC =
+              true;
+          });
+          return client;
+        };
+        const sync = async (client: Client): Promise<void> => {
+          await client.sync.triggerSync();
+          expect(await waitForSyncComplete(client.page, client.sync)).toBe('success');
+        };
+        try {
+          const desktop = await join();
+          await desktop.work.addTask(name);
+          await expect(desktop.page.locator('task', { hasText: name })).toBeVisible();
+          const id = await taskIdOf(desktop.page, name);
+          await onTask(desktop.page, id, 'seed');
+          expect((await onTask(desktop.page, id, 'unschedule')).dueDay).toBeNull();
+          await sync(desktop);
+          const phone = await join();
+          await sync(phone);
+          expect(await onTask(phone.page, id, 'read')).toEqual({
+            isDone: false,
+            dueDay: null,
+            autoDay: false,
+            notes: 'Preserve work context',
+            timeSpent: 12000,
+          });
 
-        // Replay is status-blind: a restart must reproduce live state.
-        for (const client of [desktop, phone]) {
-          await client.page.reload({ waitUntil: 'domcontentloaded' });
-          await waitForAppReady(client.page);
+          let today: string | null;
+          if (doneIsNewer) {
+            ({ dueDay: today } = await onTask(phone.page, id, 'planForToday'));
+            await phone.page.waitForTimeout(50);
+            await onTask(desktop.page, id, edit);
+          } else {
+            await onTask(desktop.page, id, edit);
+            await desktop.page.waitForTimeout(50);
+            ({ dueDay: today } = await onTask(phone.page, id, 'planForToday'));
+          }
+          expect(today).not.toBeNull();
+          // The desktop syncs first.
+          await sync(desktop);
+          await sync(phone);
+          for (const client of [desktop, phone, desktop]) {
+            await sync(client);
+          }
+
+          const expected = {
+            isDone: edit === 'done',
+            dueDay: today,
+            autoDay: edit === 'done',
+            notes: 'Preserve work context',
+            timeSpent: 12000,
+          };
+          const expectConverged = async (): Promise<void> => {
+            await expect
+              .poll(
+                async () => ({
+                  desktop: await onTask(desktop.page, id, 'read'),
+                  phone: await onTask(phone.page, id, 'read'),
+                }),
+                { timeout: 30000 },
+              )
+              .toEqual({ desktop: expected, phone: expected });
+          };
+          await expectConverged();
+
+          // Replay is status-blind: a restart must reproduce live state.
+          for (const client of [desktop, phone]) {
+            await client.page.reload({ waitUntil: 'domcontentloaded' });
+            await waitForAppReady(client.page);
+          }
+          await expectConverged();
+        } finally {
+          await closeContextsSafely(...contexts);
         }
-        await expectConverged();
-      } finally {
-        await closeContextsSafely(...contexts);
-      }
-    });
+      });
+    }
   }
 });
